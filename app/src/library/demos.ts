@@ -34,6 +34,7 @@
 //   ?ref=<名>           参考片逐帧复刻的十段（scenes/ref_<名>.ts，docs/复刻配方.md 第四节），场景从 0 秒开始
 //   ?ref=intro          原片前 16 小节连着复刻（粗分镜），配原声加 --song refs/kaomoji（tools/grid_song.py 建）
 //   ?ref=typewarp       字的进场 / 拉丝 / 长弯错位和手绘墨线（kit/typewarp.ts、tegaki.ts sketchLine；If The Sun Burns Out 的做法）
+//   ?ref=ekg            2D 心电折线折进 3D 螺旋隧道：景深线、视线烟雾、俯冲后一路加速、朝消失点的放射模糊（kit/dofline.ts、smoke.ts、dive.ts）
 import type { TimelineEntry } from '../engine/engine';
 import type { AudioData } from '../engine/audio';
 import { PDOOM_LOOK } from '../engine/post';
@@ -73,6 +74,7 @@ export function demos(E0: E, au: AudioData): TimelineEntry[] | null {
   if (sfx === 'showcase') return [E('sfx-a', 'demo', 0, 3), E('sfx-title', 'demo_sfx_title', 2, au.duration)];
   if (sfx) return [E('demo-sfx', 'demo_sfx', 0, au.duration)];
   const ref = q.get('ref') ?? (q.has('boot') ? 'boot' : null);
+  if (ref === 'ekg') return [E0('ref-ekg', 'ref_ekg', 0, 6)]; // 新写的，后期全在场景里给，用中性默认
   if (ref && REF[ref]) return [E(`ref-${ref}`, `ref_${ref}`, 0, REF[ref]!)];
   // 镜头首尾相接、转场是真的，歌曲秒 = 原片秒
   if (ref === 'intro') return [

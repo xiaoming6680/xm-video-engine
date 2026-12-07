@@ -21,6 +21,9 @@
 | `engine/shards.ts` | 玻璃碎裂转场：裂纹后碎片飞向镜头 | — |
 | `engine/mmd/`、`engine/mmd/rig.ts` | MMD 模型加载器（MIT）；裙摆碰撞、走光检查 `thighView` | — |
 | `kit/fpv.ts` | 贴地高速飞行相机、沿谷底找路线、环绕镜头 | — |
+| `kit/dofline.ts` | 带景深的线：失焦变宽变暗、近处淡入、远处按距离和深度提示变暗，MAX 混合（接头不叠亮）；点可以开成光斑。和 `engine/lines.ts` 的区别：镜头贴着线冲过去时用 | `?ref=ekg` |
+| `kit/smoke.ts` | 按视线方向取噪声的暗烟雾背景（镜头转，烟雾跟着世界转）：灰 → 暗红大色块 → 隧道（消失点暗洞、四周红光）→ 红光炸开 | `?ref=ekg` |
+| `kit/dive.ts` | 侧视 → 转 90° 俯冲贴到线旁 → 一路指数加速的镜头；速度曲线积分成位置表 `integrate`，子帧求值也一致 | `?ref=ekg` |
 | `kit/geo.ts` | 带顶点色的几何体合并、悬链线 | — |
 | `kit/clouds.ts` | 体积云层（碎积云、银边、日落烧红云底、指定位置放云），每帧约 +7 ms | `?sky` |
 | `kit/bokeh.ts` | 按深度的镜头虚化（光斑，比 kit3d 的 DofPass 便宜） | `?sky` |
@@ -72,5 +75,6 @@ shader-effects-inc/shaders（MIT）原样收在 `vendor/shaders`（补丁见那�
 ## 参考和没收进来的
 
 - **十段效果练习** `scenes/ref_*.ts`（`?ref=<名>`）：开机字符粒子、画框隧道、唱片、叠层字、音游、体素井、万花筒、崩溃关机、像素世界等，列表和对照方法见基础引擎 `docs/复刻配方.md` 第四、五节；看字符画、字符粒子、像素世界、音游怎么接线、取值多少
+- **心电折线转螺旋隧道** `scenes/ref_ekg.ts`（`?ref=ekg`，6 秒）：侧视里折线按拍画出、红螺旋超车、背景转暗红，镜头转身俯冲贴轨、越冲越快、朝消失点放射模糊，红光一闪后黑场。后期全用引擎的：效果栈 `radialBlur`（中心跟着消失点）、`levels` 压黑、`hueSat`，post 的泛光、色差、暗角、遮幅。时间表按 24 帧计数（照参考逐帧量的），渲染帧率不受限
 - **第三方参考**（仓库根目录 `third_party/`，代码用 `python tools/fetch_refs.py` 按固定提交拉）：水彩 / 水墨 / 厚涂笔刷和 43 种画风说明（lemo-opuscar）、纸偶骨骼和软体物理（papermotion）、手绘笔刷和角色 rig（claude-animation-skill）、写实浅水（clearwater）、p5.brush 手绘流程（ClaudeAnimationBase）、15 种 MG 风格样片（mg-styles-15）。用时按引擎写法改写，成片 `CREDITS` 注明来源
 - **绑定了具体歌曲或角色的部件没收进来**（比如 pdoom-video 的 P(doom) 读数和图版场景）
