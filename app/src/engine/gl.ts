@@ -761,7 +761,24 @@ export class Layer2D {
     if (color) { c.fillStyle = color; c.fillRect(0, 0, this.w, this.h); }
     else c.clearRect(0, 0, this.w, this.h);
   }
-  upload() { this.texture.needsUpdate = true; return this.texture; }
+  private touches = 0;
+  /**
+   * Marks the texture for re-upload. In long headless renders (Edge, ANGLE/Vulkan) a canvas that was only cleared since
+   * the last upload came back from texImage2D as its previous picture: an emptied HUD layer kept the last shot's marks
+   * for seconds. Touching one corner pixel with an alpha that alternates between 1/255 and 2/255 makes every upload see
+   * a changed canvas. Remove once a render that crosses from a busy layer into an empty one stays clean without it.
+   */
+  upload() {
+    const c = this.ctx;
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.filter = 'none'; c.shadowBlur = 0;
+    c.fillStyle = `rgba(0,0,0,${(1 + (this.touches++ & 1)) / 255})`;
+    c.fillRect(0, 0, 1, 1);
+    c.restore();
+    this.texture.needsUpdate = true;
+    return this.texture;
+  }
 }
 
 /** Clear a render target to a linear colour. */
