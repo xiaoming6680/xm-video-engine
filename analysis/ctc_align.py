@@ -46,27 +46,13 @@ from importlib import import_module  # noqa: E402
 
 
 def lrc_lines():
-    """[(t, en, zh)] from the embedded LRC; credits (lines without latin letters) dropped."""
-    rows = {}
-    order = []
-    for raw in (DATA / "lyrics.src.lrc").read_text(encoding="utf-8").splitlines():
-        m = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)", raw.strip())
-        if not m:
-            continue
-        t = int(m.group(1)) * 60 + float(m.group(2))
-        txt = m.group(3).strip()
-        if t not in rows:
-            rows[t] = []
-            order.append(t)
-        rows[t].append(txt)
-    out = []
-    for t in order:
-        en = next((x for x in rows[t] if re.search(r"[A-Za-z]", x)), None)
-        zh = next((x for x in rows[t] if re.search(r"[一-鿿]", x)), "")
-        if en is None or "作词" in en or "作曲" in en:
-            continue
-        out.append((t, en, zh))
-    return out
+    """[(t, en, zh)] from the embedded LRC, sorted by time. Parsing is romanize.pick_lines: a line with several
+    stamps ([01:08.39][01:30.10]… for a repeated chorus) becomes one entry per stamp, credits are dropped.
+    Entries without latin letters (interlude marks, Chinese-only notes) stay as en = "": they only bound the
+    line before them and are not aligned."""
+    from romanize import pick_lines
+    return [(t, en if re.search(r"[A-Za-z]", en) else "", zh)
+            for t, en, zh in pick_lines((DATA / "lyrics.src.lrc").read_text(encoding="utf-8"))]
 
 
 def load_source(src):
@@ -127,7 +113,7 @@ def main():
     E = np.logaddexp.reduce(np.stack([e[:n] for e in es]), axis=0) - np.log(len(es))
 
     allines = lrc_lines()
-    idx = [i for i, (t, _, _) in enumerate(allines) if T0 + 1 <= t < T1]
+    idx = [i for i, (t, en, _) in enumerate(allines) if en and T0 + 1 <= t < T1]
     lines = [allines[i] for i in idx]
     windows = {}
     for k, i in enumerate(idx):
