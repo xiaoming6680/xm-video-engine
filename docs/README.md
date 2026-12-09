@@ -116,7 +116,7 @@
 | 重 3D、真实材质、光追、角色 | Blender 出序列帧 | `tools/blender/`（[说明](../tools/blender/README.md)），序列帧进 app 用 `engine/plate.ts` |
 | 贴图、背景、角色图 | 生图 | `tools/codex_gen.py`；抠图、拆层 `tools/assets/` |
 | 实拍、视频素材 | 抽帧当图层 | `tools/footage.py` + 图层的 `footage` |
-| 跟踪、稳定、抠主体、变速补帧 | OpenCV 光流 / 单应、SAM 2.1 | `tools/track.py`（点、平面、稳定）+ `engine/track.ts`、`tools/roto.py`、`tools/retime.py`；绿幕用效果 `chromaKey` |
+| 跟踪、稳定、抠主体、变速补帧 | OpenCV 光流 / 单应、SAM 2.1 | `tools/track.py`（点、平面、稳定）+ `engine/track.ts`、`tools/roto.py`、`tools/retime.py`（有 CUDA 用 `tools/retime_gpu.py`，快一个数量级、遮挡处不出黑斑）；绿幕用效果 `chromaKey` |
 | 3D 东西放进实拍画面（反求摄像机） | 运动恢复结构 + 光束法平差 | `tools/camtrack.py` → `engine/track.ts` 的 `camera(t)`、`points`、`groundY`，示例 `?camtrack` |
 | 粒子：火花、尘、雪、字散开 | 实例化的 three.js 点 | `engine/particles.ts`（当 three 图层用，跟合成摄像机） |
 | 复古后期：CRT、VHS、故障、网点、调色 | 后期着色器 | `engine/post.ts` 的参数（默认全关），取值见[复刻配方](复刻配方.md) |
