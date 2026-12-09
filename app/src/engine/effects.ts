@@ -863,7 +863,16 @@ function meshField(grid: readonly (readonly V2[])[]): { data: Uint16Array; nx: n
 /** Runs effect stacks; owns a pool of scratch render targets by size. One per scene (or share the layers' one). */
 export class Fx {
   private passes = new Map<string, FSPass>();
-  private pool: { rt: THREE.WebGLRenderTarget; busy: boolean }[] = [];
+  // `used`: the frame (see frame()) that last took the target
+  private pool: { rt: THREE.WebGLRenderTarget; busy: boolean; used: number }[] = [];
+  private tick = 0;
+  private frameT = NaN;
+  /**
+   * Frames an idle scratch target is kept after its last use (see frame()). Short on purpose: when sizes change every
+   * frame (an animated blur radius, the camera's depth of field: the padding follows the blur) each frame makes new
+   * targets, and only a short window keeps that bounded; a size used every frame is never freed.
+   */
+  keep = 2;
   // small lookup textures (curves, mesh warp) by their params, most recently used last
   private dtex = new Map<string, THREE.DataTexture>();
   private shatter: Shatter | null = null;
@@ -906,10 +915,10 @@ export class Fx {
   acquire(w: number, h: number, pxs = 1): THREE.WebGLRenderTarget {
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
     let rt: THREE.WebGLRenderTarget | null = null;
-    for (const e of this.pool) if (!e.busy && e.rt.width === w && e.rt.height === h) { e.busy = true; rt = e.rt; break; }
+    for (const e of this.pool) if (!e.busy && e.rt.width === w && e.rt.height === h) { e.busy = true; e.used = this.tick; rt = e.rt; break; }
     if (!rt) {
       rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-      this.pool.push({ rt, busy: true });
+      this.pool.push({ rt, busy: true, used: this.tick });
     }
     setRtScale(rt, pxs);
     return rt;
@@ -917,6 +926,21 @@ export class Fx {
   release(rt: THREE.WebGLRenderTarget | null | undefined) {
     const e = rt && this.pool.find((x) => x.rt === rt);
     if (e) e.busy = false;
+  }
+  /**
+   * A frame at song time `t` starts: frees the idle scratch targets no frame took for `keep` frames (busy ones stay).
+   * Comp.render calls it; the sub-frames of one frame and its nested comps pass the same time and count once. An Fx
+   * used without a Comp can call it once a frame; without it the pool only grows, which is fine while sizes repeat.
+   */
+  frame(t: number) {
+    if (t === this.frameT) return;
+    this.frameT = t;
+    this.tick++;
+    this.pool = this.pool.filter((e) => {
+      const stale = !e.busy && this.tick - e.used > this.keep;
+      if (stale) e.rt.dispose();
+      return !stale;
+    });
   }
   /** Frees pooled targets that are not in use (call after a size change you will not come back to). */
   trim() {

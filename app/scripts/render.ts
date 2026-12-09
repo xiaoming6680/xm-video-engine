@@ -3,6 +3,7 @@
 //   stills:  bun scripts/render.ts stills --t 110.5,120 [--only id1,id2] [--out dir]
 //   sheet:   bun scripts/render.ts sheet --from 105 --to 120 [--n 12] [--cols 4] [--only ids] [--out file.png]   (or --times a,b,c | --cuts)
 //   perf:    bun scripts/render.ts perf --from 110 --to 115 [--only ids] [--samples 1] [--shutter 0.5]
+//            (frame times, and the GPU texture count every 60 frames: a count that keeps climbing is a VRAM leak)
 //   video:   bun scripts/render.ts video [--from 105] [--to 204.11] [--fps 60] [--crf 16] [--samples 1] [--shutter 0.5] [--out ../out/film.mp4] [--noaudio] [--af <ffmpeg audio filters>]
 //            --samples N averages N sub-frames per frame over shutter×(1/fps): motion blur + temporal AA;
 //            --samples auto picks the count per frame (4, 12, 36, 108 or 324, see Engine.render)
@@ -274,6 +275,8 @@ try {
       const buf = new Uint8Array(P.width * P.height * 4);
       await P.still(from);
       const used: Record<number, number> = {};
+      // the GPU's texture count every 60 frames: one that keeps climbing is a leak (render targets or canvases kept per size)
+      const tex: number[] = [P.engine.renderer.info.memory.textures];
       for (let t = from; t < to; t += 1 / 60) {
         const a = performance.now();
         await P.engine.prepare(t, 1 / 60, samples, shutter); // per-frame loads (Scene.prepare) count as frame time
@@ -281,11 +284,13 @@ try {
         used[k] = (used[k] ?? 0) + 1;
         await P.engine.readPixelsAsync(buf);
         ms.push(performance.now() - a);
+        if (ms.length % 60 === 0) tex.push(P.engine.renderer.info.memory.textures);
       }
       ms.sort((a, b) => a - b);
-      return { n: ms.length, avg: ms.reduce((a, b) => a + b, 0) / ms.length, p50: ms[ms.length >> 1], p95: ms[Math.floor(ms.length * 0.95)], max: ms[ms.length - 1], used };
+      return { n: ms.length, avg: ms.reduce((a, b) => a + b, 0) / ms.length, p50: ms[ms.length >> 1], p95: ms[Math.floor(ms.length * 0.95)], max: ms[ms.length - 1], used, tex };
     }, { from, to, samples: SAMPLES, shutter: +opt('shutter', '0.5')! });
     console.log(`frames ${r.n}  avg ${r.avg.toFixed(1)}ms  p50 ${r.p50.toFixed(1)}  p95 ${r.p95.toFixed(1)}  max ${r.max.toFixed(1)}  sub-frames ${hist(r.used)}`);
+    console.log(`GPU textures every 60 frames: ${r.tex.join(' ')}`);
   } else if (mode === 'info') {
     const info: { tl: { id: string; start: number; end: number }[]; lines: { i: number; start: number; end: number; n: number; words: number }[] } = await page.evaluate(() => {
       const P = (window as any).__pdoom, E = P.engine;

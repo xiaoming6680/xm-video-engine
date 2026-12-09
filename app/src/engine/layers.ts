@@ -371,7 +371,8 @@ export class Comp {
   private col: Collapse | null = null;
   /** The comp whose output, camera and occluder the layers being drawn go to: this one, or the one it is collapsed into. */
   private get R(): Comp { return this.col?.root ?? this; }
-  private canvases = new Map<string, { layer: Layer2D; used: number; key?: string }>();
+  /** Canvases per draw slot and size (`slot`: the slot without the size). */
+  private canvases = new Map<string, { layer: Layer2D; used: number; key?: string; slot: string }>();
   /** Cached layer contents (see Layer.cache), per layer and echo offset. */
   private cached = new Map<string, { key: string; rt: THREE.WebGLRenderTarget; used: number }>();
   private tick = 0;
@@ -430,6 +431,8 @@ export class Comp {
   renderAt(songT: number, out: THREE.WebGLRenderTarget, map: (s: number) => number, layers: readonly Layer[] = this.layers) {
     const r = this.host.renderer;
     this.tick++;
+    // the effect pool frees what no frame used lately; keyed by the frame's time, so sub-frames and nested comps count once
+    this.fx.frame(shutterT(songT, 0));
     this.col = null;
     this.occ = null;
     this.curOut = out;
@@ -708,7 +711,13 @@ export class Comp {
   private canvasRec(key: string, w: number, h: number, pxs: number) {
     const k = `${key}|${w}x${h}@${pxs}`;
     let c = this.canvases.get(k);
-    if (!c) { c = { layer: new Layer2D(w, h, pxs), used: this.tick }; this.canvases.set(k, c); }
+    if (!c) {
+      // a new size for this slot (the padding follows an animated blur or the depth of field, so it can change every
+      // frame): the slot's other sizes not drawn in this render go now, rather than piling up for the 600-tick sweep
+      for (const [k2, v] of this.canvases) if (v.slot === key && v.used < this.tick) { v.layer.texture.dispose(); this.canvases.delete(k2); }
+      c = { layer: new Layer2D(w, h, pxs), used: this.tick, slot: key };
+      this.canvases.set(k, c);
+    }
     c.used = this.tick;
     return c;
   }
