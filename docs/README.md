@@ -67,6 +67,7 @@
 | **分析确认**：分析完先给人听一遍，拍子、小节、段落、drop 对不对 | `cd app && bun scripts/render.ts beatcheck` 出确认片（放歌，数字跳在每个强拍上，标段落、鼓点、人声；要项目带 `app`）。不对就在 `data/song_config.json` 写速度和段落提示重跑，见[音乐分析](音乐分析.md) |
 | **歌词确认**：逐词歌词对得准不准 | `python <引擎>/tools/lyric_check.py` 出检查片（`--compare` 并排比两份；歌词只进视频，你不看） |
 | 记方向和人说过的话 | 项目的 `docs/TREATMENT.md` |
+| 让 Gemini 看视频、听音频，出一份文字分析 | `python <引擎>/tools/gemini_video.py`（密钥放 `~/.gemini/key.txt`，用法见文件开头）；它按每秒几帧看，单帧和逐帧的说法要拿实测核对 |
 
 ### 版本和挑选
 
