@@ -153,6 +153,27 @@ async function openPage(url: string) {
   return { browser, page, logs };
 }
 
+// A lost WebGL context (VRAM ran out: other renders on the same GPU, or a scene that keeps making targets) surfaces
+// only as a bare `evaluate: undefined` from a pixel read, and modes that read nothing back finish with blank output.
+// Asked after every run: the song time it was lost at (NaN if unknown), or null when it was not lost or the page can
+// no longer answer.
+async function contextLost(page: Page): Promise<{ at: number } | null> {
+  const ask = page.evaluate(() => { const at = (window as any).__pdoom?.contextLost?.(); return at == null ? null : { at: Number(at) }; });
+  // (a hung page must not hold up the error it is asked about: give it 5 s)
+  try { return await Promise.race([ask, Bun.sleep(5000).then(() => null)]); } catch { return null; }
+}
+
+class ContextLostError extends Error {}
+/** `cause`: the error the run failed with; none when the run finished (its output after the loss is blank). */
+function contextLostError(at: number, cause?: unknown) {
+  const where = Number.isFinite(at) ? `（渲染到歌曲第 ${at.toFixed(3)} 秒时）` : '';
+  return new ContextLostError(
+    `显卡的 WebGL 上下文已丢失${where}。常见原因是显存耗尽：其他渲染正在同时使用同一张显卡，或场景逐帧新建渲染目标、画布而未释放。`
+    + '应排队渲染，同一时间只让一个渲染使用显卡；独占显卡后仍出现此错误，可用 render.ts perf 查看纹理数是否随帧数持续上涨。'
+    + (cause === undefined ? '\n该模式不读回像素，因此没有报错；丢失之后输出的画面为空白。' : `\n原始错误：${cause instanceof Error ? cause.message : String(cause)}`),
+  );
+}
+
 async function stills(page: Page, times: number[], outDir: string) {
   mkdirSync(outDir, { recursive: true });
   const files: string[] = [];
@@ -279,6 +300,7 @@ try {
       const tex: number[] = [P.engine.renderer.info.memory.textures];
       for (let t = from; t < to; t += 1 / 60) {
         const a = performance.now();
+        P.at = t;
         await P.engine.prepare(t, 1 / 60, samples, shutter); // per-frame loads (Scene.prepare) count as frame time
         const k = P.engine.render(t, 1 / 60, false, samples, shutter);
         used[k] = (used[k] ?? 0) + 1;
@@ -363,7 +385,13 @@ try {
     const def = mode === 'beatcheck' ? 'out/check/beatcheck.mp4' : 'out/animatic/animatic.mp4';
     await video(page, +opt('from', String(VIDEO_START))!, +opt('to', String(Math.min(dur, VIDEO_END)))!, +opt('fps', '30')!, path.resolve(opt('out', path.join(ROOT, def))!));
   } else throw new Error(`unknown mode '${mode}'`);
+  const lost = await contextLost(page);
+  if (lost) throw contextLostError(lost.at);
   if (logs.length) console.error('BROWSER LOG:\n' + logs.slice(0, 40).join('\n'));
+} catch (e) {
+  if (e instanceof ContextLostError) throw e;
+  const lost = await contextLost(page);
+  throw lost ? contextLostError(lost.at, e) : e;
 } finally {
   await browser.close();
   stop();

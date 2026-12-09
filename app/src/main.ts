@@ -59,6 +59,9 @@ function setupExport() {
   document.body.classList.add('export');
   canvas.style.width = `${W}px`;
   canvas.style.height = `${H}px`;
+  // (three.js lets the browser restore a lost context, so by the time render.ts asks it may be back: remember the loss)
+  let lostAt: number | null = null;
+  canvas.addEventListener('webglcontextlost', () => { lostAt ??= Number(window.__pdoom?.at); });
   window.__pdoom = {
     engine,
     duration: engine.duration,
@@ -69,6 +72,13 @@ function setupExport() {
     height: PH,
     // scenes only: effect clips (TimelineEntry.effects) are not cuts
     timeline: TIMELINE.filter((e) => e.load).map(({ id, start, end }) => ({ id, start, end })),
+    /**
+     * null while the WebGL context is fine; once the browser took it away (VRAM ran out, a driver reset), the song time
+     * being rendered then (NaN if unknown), also when it has come back since. GPU calls on a lost context do nothing
+     * and a pixel read rejects with nothing, so render.ts asks this after every run. `at`: the song time being rendered.
+     */
+    contextLost() { return lostAt ?? (engine.renderer.getContext().isContextLost() ? window.__pdoom.at : null); },
+    at: NaN,
     /** Characters drawn so far that no listed font has (?glyphcheck; render.ts glyphs). */
     glyphs() { return glyphReport(); },
     /** Every scene's registered cues plus the timeline cuts (render.ts cues → tools/qa/cuecheck.py). */
@@ -93,6 +103,7 @@ function setupExport() {
      * to load something first (Scene.prepare: await it; page.evaluate does).
      */
     still(t: number, samples: number | AdaptiveSampling = 1, shutter = 0.5) {
+      window.__pdoom.at = t;
       const go = () => engine.render(t, 1 / 60, true, samples, shutter);
       const ready = engine.prepare(t, 1 / 60, samples, shutter);
       return ready ? ready.then(go) : go();
@@ -135,6 +146,7 @@ function setupExport() {
       }
       const used: Record<number, number> = {}; // sub-frames per frame -> frames
       for (let n = n0; n < n1; n++) {
+        window.__pdoom.at = n * dt;
         // what this frame needs (Scene.prepare: plates are loaded frame by frame), then start on the next frame's
         // while this one renders and reads back
         await engine.prepare(n * dt, dt, S, SH);
