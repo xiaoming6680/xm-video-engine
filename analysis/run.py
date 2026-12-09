@@ -46,11 +46,13 @@ def step_lyrics_src(src):
     lrc = DATA / "lyrics.src.lrc"
     if lrc.exists() or not src:
         return
-    for tag in ("LYRICS", "lyrics", "UNSYNCEDLYRICS", "unsyncedlyrics"):
-        r = subprocess.run([FFPROBE, "-v", "quiet", "-show_entries", f"format_tags={tag}", "-of", "default=nw=1:nk=1", str(src)], capture_output=True)
-        if r.stdout.strip():
-            lrc.write_bytes(r.stdout)
-            print(f"内嵌歌词写进 {lrc.relative_to(ROOT).as_posix()}（{len(r.stdout.splitlines())} 行，没有打印）")
+    # MP3 的 USLT 帧在 ffprobe 里带语言后缀（网易云下载的是 lyrics-zho、也见过 lyrics-eng），所以按前缀找
+    r = subprocess.run([FFPROBE, "-v", "quiet", "-show_entries", "format_tags", "-of", "json", str(src)], capture_output=True)
+    tags = json.loads(r.stdout or b"{}").get("format", {}).get("tags", {})
+    for key, text in tags.items():
+        if key.lower().startswith(("lyrics", "unsyncedlyrics")) and text.strip():
+            lrc.write_text(text, encoding="utf-8")
+            print(f"内嵌歌词（{key}）写进 {lrc.relative_to(ROOT).as_posix()}（{len(text.splitlines())} 行，没有打印）")
             return
 
 
