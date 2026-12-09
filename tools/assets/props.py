@@ -3,6 +3,12 @@
   cutout   only near-white connected to the image border is background, so white inside the object stays; the edge
            gets a soft alpha from how far each pixel is from white, and the white is un-blended out of the edge colour
            (no white fringe). --see-through: every near-white patch wider than a few px goes too (window panes, a ring)
+  holes    --holes [MIN]: white background the object closes round (between stems and leaves, inside a shackle, a chain
+           link or a key ring) goes too, but only patches of at least MIN px (default 120) that are as flat-white as the
+           Codex background; shaded white (petals, feathers, a white plastic body) stays. Highlights are pure white too:
+           check the result on a dark background, and raise MIN for a sticker whose highlights are big (a3_compass 3000)
+           --fix: apply --holes to the existing assets/props/NAME.png instead of cutting art/raw again (same size, crop,
+           outline and earlier options)
   edge     --edge PX: a die-cut sticker border baked in, PX wide, anti-aliased (distance field at 2x): the object over
            a white silhouette grown by PX, holes filled (not with --see-through). Its shadow then follows the white edge
            (library/kit/tactile.ts drawLifted)
@@ -17,6 +23,8 @@ the app serves them at /assets/props/ (vite.config.ts repo-assets).
   python tools/assets/props.py "s_*"                # a glob over art/raw/
   python tools/assets/props.py window --see-through
   python tools/assets/props.py "s_*" --edge 10      # stickers with a 10 px white border
+  python tools/assets/props.py d_wildrose --holes   # also the white enclosed between branches
+  python tools/assets/props.py a3_compass --holes 3000 --fix   # only the ring's inside, on the existing sticker
 
 For tools/codex_gen.py: one isolated object, centred, generous empty margin all round, plain pure white background.
 """
@@ -60,6 +68,39 @@ def cutout(rgb: np.ndarray, see_through: bool = False) -> np.ndarray:
     return np.dstack([np.clip(obj, 0, 255), a * 255]).astype(np.uint8)
 
 
+def open_holes(rgba: np.ndarray, min_area: int = 120) -> np.ndarray:
+    """Clear the enclosed background that cutout() leaves opaque (it only removes white touching the border).
+
+    A near-white patch goes when it is at least min_area px and as flat as the Codex background: mean of the darkest
+    channel >= 248.5 and >= 30 % of it at 252+. Shaded white (petals, feathers: mean about 238-246) stays. Its rim gets
+    the same soft alpha and white un-blend as cutout(); the rest of the sticker is untouched."""
+    f = rgba[..., :3].astype(np.float32)
+    a0 = rgba[..., 3].astype(np.float32) / 255
+    mn = f.min(axis=2)
+    sat = f.max(axis=2) - mn
+    whiteish = (a0 > 0.78) & (mn > 232) & (sat < 22)
+    lab, n = ndimage.label(whiteish)
+    if not n:
+        return rgba
+    idx = np.arange(1, n + 1)
+    area = ndimage.sum(whiteish, lab, idx)
+    mean = ndimage.mean(mn, lab, idx)
+    pure = ndimage.mean(mn >= 252, lab, idx)
+    hole = np.isin(lab, idx[(area >= min_area) & (mean >= 248.5) & (pure >= 0.3)])
+    if not hole.any():
+        return rgba
+    near = ndimage.binary_dilation(hole, iterations=3) & ~hole
+    a = np.where(hole, 0.0, a0)
+    a = np.where(near, np.minimum(a0, np.clip((255 - mn) / 70, 0, 1)), a)
+    zone = ndimage.binary_dilation(hole, iterations=5)  # soften only around the holes
+    a = np.where(zone, ndimage.gaussian_filter(a, 0.6), a)
+    a = np.where(hole & ~near, 0.0, np.minimum(a, a0))
+    # the rim was opaque before, i.e. its colour is obj blended with white: un-blend like cutout()
+    redo = zone & (a0 > 0.99) & (a < 0.999) & (a > 0.05)
+    obj = np.where(redo[..., None], (f - (1 - a[..., None]) * 255) / np.maximum(a[..., None], 0.05), f)
+    return np.dstack([np.clip(obj, 0, 255), a * 255]).astype(np.uint8)
+
+
 def add_edge(rgba: np.ndarray, px: float, fill_holes: bool = True) -> np.ndarray:
     """The object over a white border `px` wide: distance to the object at 2x, coverage of the grown shape, back to 1x."""
     a = rgba[..., 3].astype(np.float32) / 255
@@ -84,8 +125,10 @@ def outline(alpha: np.ndarray) -> list[list[float]]:
     return cv2.approxPolyDP(c, SIMPLIFY, True)[:, 0, :].astype(float).tolist()
 
 
-def run(src: Path, see_through: bool, edge: float = 0) -> None:
+def run(src: Path, see_through: bool, edge: float = 0, holes: int = 0) -> None:
     rgba = cutout(np.asarray(Image.open(src).convert("RGB")), see_through)
+    if holes:
+        rgba = open_holes(rgba, holes)
     if edge > 0:
         rgba = add_edge(rgba, edge, fill_holes=not see_through)
     a = rgba[..., 3]
@@ -104,6 +147,16 @@ def run(src: Path, see_through: bool, edge: float = 0) -> None:
     print(f"{src.stem}: {w}x{h}, outline {len(pts)} pts")
 
 
+def fix(dst: Path, holes: int) -> None:
+    """--holes on a sticker that is already in assets/props (its .json outline is the outer contour: unchanged)."""
+    rgba = np.asarray(Image.open(dst).convert("RGBA"))
+    out = open_holes(rgba, holes)
+    gone = int(((rgba[..., 3] > 200) & (out[..., 3] < 30)).sum())
+    if gone:
+        Image.fromarray(out, "RGBA").save(dst)
+    print(f"{dst.stem}: {gone} px of enclosed white cleared")
+
+
 def main() -> None:
     see_through = "--see-through" in sys.argv
     args = sys.argv[1:]
@@ -112,16 +165,32 @@ def main() -> None:
         i = args.index("--edge")
         edge = float(args[i + 1])
         del args[i:i + 2]
+    holes = 0
+    if "--holes" in args:
+        i = args.index("--holes")
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        holes = int(nxt) if nxt.isdigit() else 120
+        del args[i:i + (2 if nxt.isdigit() else 1)]
     pats = [a for a in args if not a.startswith("--")]
     if not pats:
         sys.exit(__doc__)
     OUT.mkdir(parents=True, exist_ok=True)
+    if "--fix" in args:
+        if not holes:
+            sys.exit("--fix needs --holes")
+        for pat in pats:
+            dsts = sorted(OUT.glob(f"{pat}.png"))
+            if not dsts:
+                print(f"{pat}: no {OUT.relative_to(ROOT).as_posix()}/{pat}.png")
+            for dst in dsts:
+                fix(dst, holes)
+        return
     for pat in pats:
         srcs = sorted(RAW.glob(f"{pat}.png"))
         if not srcs:
             print(f"{pat}: no {RAW.relative_to(ROOT).as_posix()}/{pat}.png")
         for src in srcs:
-            run(src, see_through, edge)
+            run(src, see_through, edge, holes)
 
 
 if __name__ == "__main__":
