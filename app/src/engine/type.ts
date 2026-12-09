@@ -29,6 +29,10 @@ for (const [n, f] of [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], [
 DEFS.push({ family: 'PlexItalic-400', file: 'src/IBMPlexMono-Italic.ttf' });
 // pixel face (OFL, 8x8 grid): voxel lettering
 DEFS.push({ family: 'PressStart2P', file: 'PressStart2P-Regular.ttf' });
+// geometric sans with a large x-height (OFL, variable: weight 100–900 through the wght axis, e.g. '300 120px "Lexend"')
+DEFS.push({ family: 'Lexend', file: 'Lexend-VF.ttf', weight: '100 900' });
+// blackletter (OFL): single swash letters in mixed lettering
+DEFS.push({ family: 'Unifraktur', file: 'UnifrakturMaguntia-Book.ttf' });
 // per-project extra fonts (src/config.ts EXTRA_FONTS): commercial system fonts stay in the project, not the base engine
 const OPTIONAL = new Set<string>();
 for (const d of EXTRA_FONTS) { DEFS.push(d); OPTIONAL.add(d.family); }
