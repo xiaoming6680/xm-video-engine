@@ -8,6 +8,7 @@
     "ch_jump":  {"out": "assets/char/jump.png", "edit": "Edit the attached image: ...", "ref": "assets/char/front.png", "after": "ch_front"}
   }
   prompt = 新图（拼上 _style 和 size）；edit = 改图（原样发送，要求附 ref）；after = 依赖的另一张先出。
+  ref 可以是一张图，也可以是几张图的列表（长相、构图各给一张时在提示词里写明哪张管什么）。
 
   python tools/codex_gen.py [names...] [--file assets/prompts.json] [--list] [--jobs 5]
 
@@ -71,8 +72,9 @@ def main() -> None:
         (logdir / f"{n}.txt").write_text(text, encoding="utf-8")
         (ROOT / s["out"]).parent.mkdir(parents=True, exist_ok=True)
         cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "workspace-write", text]
-        if s.get("ref"):
-            cmd += ["-i", s["ref"]]
+        refs = s.get("ref") or []
+        for r in [refs] if isinstance(refs, str) else refs:
+            cmd += ["-i", r]
         t0 = time.time()
         with open(logdir / f"{n}.log", "w", encoding="utf-8", errors="replace") as log:
             subprocess.run(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
