@@ -25,7 +25,7 @@ MODULES = ("app", "library", "analysis", "tools", "tts", "skills")
 def claude_md(name):
     base = BASE.as_posix()
     local = BASE / "docs" / "本机"
-    local_line = f"\n- 本机记录：`{local.as_posix()}/` 里有做过的片的原始记录和经验，开工前可以看" if local.is_dir() else ""
+    local_line = f"\n- 本机记录：`{local.as_posix()}/` 里的 `少返工.md`、`看参考片和审片.md` 开工前可以看（`旧_不用读/` 不用读）" if local.is_dir() else ""
     return f"""# {name}
 
 MV 项目。引擎在 `{base}`：它是你的器官，管画面之外的事（分析歌、逐帧出片、留版本和逐段挑选、检查、配音配乐、交付），能力地图在 `docs/README.md`。画面由人或你来定，AE 式零件和效果库都是可选的。
@@ -38,7 +38,7 @@ MV 项目。引擎在 `{base}`：它是你的器官，管画面之外的事（�
 - 参考片只放 `refs/`，只在本机对照，不进仓库、不发布
 - 浏览器里测试带声音的页面要静音{local_line}
 
-少返工：能跑脚本的不要自己写，只重渲改动的段落，认可的段落锁住。多方向候选、查论文、独立评审、逐帧检查、高画质这些环节，片子需要就用。用得上的工具：每版用 `python {base}/tools/film.py add` 收、让人逐段挑和锁定；看动起来的样子（`{base}/tools/qa/review.py` 联系表、洋葱皮，app 的 `render.ts curves`）；交付前过一遍技术问题（`python {base}/tools/qa/selfcheck.py`）；评审提示词（`{base}/docs/检查和评审.md`）。
+少返工：能跑脚本的不要自己写，只重渲改动的段落，认可的段落锁住；给人看的样片和成片都按 60 帧出，不为提速降到 30（30 帧只用于 `beatcheck`、`animatic` 确认片）。多方向候选、查论文、独立评审、逐帧检查、高画质这些环节，片子需要就用。用得上的工具：每版用 `python {base}/tools/film.py add` 收、让人逐段挑和锁定；看动起来的样子（`{base}/tools/qa/review.py` 联系表、洋葱皮，app 的 `render.ts curves`）；交付前过一遍技术问题（`python {base}/tools/qa/selfcheck.py`）；评审提示词（`{base}/docs/检查和评审.md`）。
 """
 
 

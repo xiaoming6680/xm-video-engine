@@ -5,6 +5,7 @@
 //   perf:    bun scripts/render.ts perf --from 110 --to 115 [--only ids] [--samples 1] [--shutter 0.5]
 //            (frame times, and the GPU texture count every 60 frames: a count that keeps climbing is a VRAM leak)
 //   video:   bun scripts/render.ts video [--from 105] [--to 204.11] [--fps 60] [--crf 16] [--samples 1] [--shutter 0.5] [--out ../out/film.mp4] [--noaudio] [--af <ffmpeg audio filters>]
+//            keep --fps 60 for every cut shown to people, drafts included (docs/README.md 少返工的做法); 30 fps is for beatcheck / animatic
 //            --samples N averages N sub-frames per frame over shutter×(1/fps): motion blur + temporal AA;
 //            --samples auto picks the count per frame (4, 12, 36, 108 or 324, see Engine.render)
 //   beatcheck: bun scripts/render.ts beatcheck [--out ../out/check/beatcheck.mp4]   (the song over the analysis: bars,
