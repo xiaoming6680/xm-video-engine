@@ -39,11 +39,19 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
-from ffmpeg_path import FFMPEG  # noqa: E402
+from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
 from frames import decode, duration, frame_diff  # noqa: E402
 
 ROOT = Path.cwd()  # 项目根目录：脚本可以留在引擎里原地跑
 APP = ROOT / "app"
+
+
+def _fps(path: str) -> float:
+    """视频的帧率（r_frame_rate，如 24000/1001）。"""
+    out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "default=nw=1:nk=1", path],
+                         capture_output=True, text=True, timeout=60).stdout.strip()
+    num, _, den = out.partition("/")
+    return float(num) / float(den or 1)
 
 
 def _font(px: int):
@@ -327,7 +335,7 @@ def cmd_motion(a):
 
 def cmd_video(a):
     tmp = Path(tempfile.mkdtemp(prefix="refmatch_"))
-    dur = a.dur or float(subprocess.run([FFMPEG.replace("ffmpeg", "ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", a.ours], capture_output=True, text=True).stdout.strip())
+    dur = a.dur or duration(a.ours)   # 不用 FFMPEG.replace 推 ffprobe：目录名里带 ffmpeg 时会把目录也换掉
     hdr = Image.new("RGB", (1920, 56), (22, 22, 26))
     d = ImageDraw.Draw(hdr)
     f = _font(30)
@@ -335,9 +343,16 @@ def cmd_video(a):
     d.text((976, 8), a.title or "引擎复刻", fill=(120, 230, 160), font=f)
     hdr.save(tmp / "hdr.png")
     once = tmp / "once.mp4"
-    subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", str(a.ref_start), "-t", str(dur), "-i", a.ref, "-i", a.ours, "-i", str(tmp / "hdr.png"),
-                    "-filter_complex", "[0:v]scale=960:540,fps=30,setsar=1[l];[1:v]scale=960:540,fps=30,setsar=1[r];[l][r]hstack[v];[2:v][v]vstack[o]",
-                    "-map", "[o]", "-map", "0:a?", "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-t", str(dur), str(once)], check=True)
+    # 按原片自己的帧率出片、对齐到原片的帧边界：--ref-start 不在帧边界上时，-ss 会从下一帧开始，左边整体提前约一帧
+    # （逐帧比时机时会误判「右边晚一帧」）。先退到帧边界 snap，再把右边推后同样的 off，两边每一帧都是原片的同一个时刻。
+    rfps = _fps(a.ref)
+    n0 = int(a.ref_start * rfps + 1e-6)
+    snap = n0 / rfps
+    off = a.ref_start - snap
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", f"{snap:.6f}", "-t", str(dur + off), "-i", a.ref, "-i", a.ours, "-i", str(tmp / "hdr.png"),
+                    "-filter_complex", f"[0:v]scale=960:540,fps={rfps:.6f},setsar=1[l];"
+                    f"[1:v]setpts=PTS+{off:.6f}/TB,scale=960:540,fps={rfps:.6f}:round=down,setsar=1[r];[l][r]hstack[v];[2:v][v]vstack[o]",
+                    "-map", "[o]", "-map", "0:a?", "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-t", str(dur + off), str(once)], check=True)
     parts = [once] * a.loops
     if a.slow > 1:
         slow = tmp / "slow.mp4"
