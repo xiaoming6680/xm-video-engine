@@ -22,7 +22,7 @@ from frames import pyplot  # noqa: E402
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("track")
     ap.add_argument("-o", "--out", default="out/qa/track")
     ap.add_argument("--jump", type=float, default=0.06, help="一帧跳多远算瞬移（画面高度的比例）")

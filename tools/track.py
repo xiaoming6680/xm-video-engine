@@ -224,7 +224,7 @@ def pts_arg(vals: list[str]) -> np.ndarray:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="跟踪：点、平面、稳定（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=["point", "planar", "stabilize", "pick"])
     ap.add_argument("dir", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--at", type=int, default=1, help="参考帧（帧号，从 1 起；点和角都在这一帧上给）")

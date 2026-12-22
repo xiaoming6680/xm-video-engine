@@ -38,7 +38,7 @@ def codex() -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="*")
     ap.add_argument("--file", default="assets/prompts.json")
     ap.add_argument("--list", action="store_true")

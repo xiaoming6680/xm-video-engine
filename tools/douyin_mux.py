@@ -21,7 +21,7 @@ from ffmpeg_path import FFMPEG, cli, duration  # noqa: E402
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("audio")
     ap.add_argument("-o", "--out", required=True)

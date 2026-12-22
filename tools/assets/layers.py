@@ -12,6 +12,7 @@ For art/raw/NAME.png writes art/layers/NAME/:
 Small vs Large on 15 key-art frames: depth correlation 0.87-0.999 (most > 0.96), no visible
 difference in the previews; Depth Anything 3 was blurrier. See docs/模型选型.md.
 """
+import argparse
 import sys
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def seg_model():
     return _seg
 
 
-def depth_model():
+def depth_model(size="Small"):
     global _depth
     if _depth is None:
         import torch
@@ -47,7 +48,6 @@ def depth_model():
         iu.is_torchvision_available = lambda: False
         iu.is_torchvision_v2_available = lambda: False
         from transformers.models.depth_anything.modeling_depth_anything import DepthAnythingForDepthEstimation
-        size = "Large" if "--large" in sys.argv else "Small"
         _depth = DepthAnythingForDepthEstimation.from_pretrained(f"depth-anything/Depth-Anything-V2-{size}-hf").to("cuda").eval()
     return _depth
 
@@ -64,7 +64,7 @@ def matte(rgb, s=1024):
     return np.clip(cv2.resize(m, (w0, h0), interpolation=cv2.INTER_LINEAR), 0, 1)
 
 
-def depth(rgb, short=770):
+def depth(rgb, short=770, size="Small"):
     import torch
     h0, w0 = rgb.shape[:2]
     k = short / min(h0, w0)
@@ -73,20 +73,20 @@ def depth(rgb, short=770):
     x = (x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
     x = torch.from_numpy(x.transpose(2, 0, 1)[None].astype(np.float32)).to("cuda")
     with torch.inference_mode():
-        d = depth_model()(pixel_values=x).predicted_depth  # relative inverse depth: bigger = nearer
+        d = depth_model(size)(pixel_values=x).predicted_depth  # relative inverse depth: bigger = nearer
     d = d.squeeze().float().cpu().numpy()
     d = cv2.resize(d, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_CUBIC)
     lo, hi = np.percentile(d, 0.5), np.percentile(d, 99.5)
     return np.clip((d - lo) / (hi - lo + 1e-9), 0, 1)
 
 
-def run(name):
+def run(name, size="Small"):
     im = Image.open(RAW / f"{name}.png").convert("RGB")
     rgb = np.array(im)
     d = OUT / name
     d.mkdir(parents=True, exist_ok=True)
     m = matte(rgb)
-    z = depth(rgb)
+    z = depth(rgb, size=size)
     # cv2.imwrite silently fails on non-ASCII paths: encode, then write with numpy
     cv2.imencode(".png", (m * 255 + 0.5).astype(np.uint8))[1].tofile(str(d / "matte.png"))
     cv2.imencode(".png", (z * 65535 + 0.5).astype(np.uint16))[1].tofile(str(d / "depth.png"))
@@ -99,7 +99,17 @@ def run(name):
     print("ok", name, rgb.shape, "matte cover %.1f%%" % (100 * m.mean()))
 
 
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="*", help="art/raw/ 里的文件名（不带 .png）")
+    ap.add_argument("--all", action="store_true", help="art/raw/ 里的每一张")
+    ap.add_argument("--large", action="store_true", help="深度用 V2 Large（权重不能商用）")
+    a = ap.parse_args()
+    if not a.names and not a.all:
+        ap.error("写要拆的图名，或者 --all")
+    for n in [p.stem for p in sorted(RAW.glob("*.png"))] if a.all else a.names:
+        run(n, "Large" if a.large else "Small")
+
+
 if __name__ == "__main__":
-    names = [p.stem for p in sorted(RAW.glob("*.png"))] if "--all" in sys.argv else [a for a in sys.argv[1:] if not a.startswith("--")]
-    for n in names:
-        run(n)
+    main()

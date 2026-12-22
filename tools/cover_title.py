@@ -110,7 +110,7 @@ def make(src, aspect, size, cx, a, top, bottom, k):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("still")
     ap.add_argument("--cx", type=float, default=0.5)
     ap.add_argument("--line1", required=True, help="主文案第一行")

@@ -237,7 +237,7 @@ def cmd_models(a):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="通过 Antigravity（claude-bridge 插件）使用其 agent。详见文件开头说明。")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

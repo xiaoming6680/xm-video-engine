@@ -326,7 +326,7 @@ def apply(r, words, stamp, nxt):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--source', choices=('mix', 'vocals'), default='mix')
     ap.add_argument('--cpu', action='store_true')
     ap.add_argument('--skip-asides', action='store_true', help='括号里的词不参与对齐（BetterMV 的做法），按音节插值')

@@ -13,6 +13,7 @@ Licences: SongFormer code + weights CC BY 4.0, MusicFM MIT, MuQ code MIT but its
 structure.py only produces section times for planning, nothing of the model ends up in the video; see
 docs/模型选型.md before using it on paid work.
 """
+import argparse
 import os
 import shutil
 import subprocess
@@ -37,6 +38,7 @@ def run(*cmd, **kw):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     for tool in ("git", "uv"):
         if not shutil.which(tool):
             sys.exit(f"{tool} not found on PATH")

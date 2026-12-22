@@ -23,7 +23,7 @@ def nearest(sorted_times: list[float], t: float) -> float | None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=".", help="项目根目录（含 data/ 和 out/）")
     ap.add_argument("--cues", help="cues.json 路径（默认 <root>/out/qa/cues.json）")
     ap.add_argument("--tol", type=float, default=17.0, help="允许偏差（毫秒）")

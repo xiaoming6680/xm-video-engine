@@ -6,9 +6,9 @@
   python tools/fetch_refs.py --list          # 列出清单
 已经拉过的目录跳过。--strip-media 删掉图片、视频、音频（和以前收在仓库里的那份一样，只留代码和文档）。
 """
+import argparse
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,19 +54,23 @@ def fetch(name: str, url: str, rev: str, strip: bool) -> None:
 
 
 def main() -> None:
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if "--list" in sys.argv:
+    names = [n for n, _, _ in REFS]
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="*", help="只拉这几个：" + " ".join(names))
+    ap.add_argument("--list", action="store_true", help="只列清单，不拉")
+    ap.add_argument("--strip-media", action="store_true", help="拉完删掉图片、视频、音频")
+    a = ap.parse_args()
+    if a.list:
         for name, url, rev in REFS:
             print(f"{name:24s} {rev}  {url}")
         return
-    names = {n for n, _, _ in REFS}
-    for a in args:
-        if a not in names:
-            sys.exit(f"没有这个参考：{a}（--list 看清单）")
+    bad = [n for n in a.names if n not in names]
+    if bad:
+        ap.error(f"没有这个参考：{'、'.join(bad)}（--list 看清单）")
     DEST.mkdir(exist_ok=True)
     for name, url, rev in REFS:
-        if not args or name in args:
-            fetch(name, url, rev, "--strip-media" in sys.argv)
+        if not a.names or name in a.names:
+            fetch(name, url, rev, a.strip_media)
 
 
 if __name__ == "__main__":

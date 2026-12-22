@@ -26,7 +26,7 @@ def env_decay(n: int, tau: float) -> np.ndarray:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bpm", type=float, default=120.0)
     ap.add_argument("--bars", type=int, default=8)
     ap.add_argument("--root", default=".")

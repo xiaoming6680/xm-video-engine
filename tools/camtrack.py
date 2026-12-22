@@ -507,7 +507,7 @@ def make_test(name: str):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="3D 摄像机反求（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", nargs="?", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--test", metavar="NAME", help="渲一段测试素材到 assets/footage/NAME/")
     ap.add_argument("--fov", type=float, help="水平视角（度）；不给就自己搜")

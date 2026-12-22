@@ -12,11 +12,16 @@ sample-aligned with song.wav).
 Run:  python analysis/analyze.py            (writes data/audio.json)
       python analysis/analyze.py --bars     (prints the per-bar feature table used to place SECTION_BARS)
 """
+import argparse
 import json
 import math
-import sys
 from fractions import Fraction
 from pathlib import Path
+
+if __name__ == "__main__":   # 先认参数再加载下面这些重的库：--help 不用等，没装也看得到
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bars", action="store_true", help="只打印每小节的特征表（用来定 SECTION_BARS），不写 data/audio.json")
+    ARGS = ap.parse_args()
 
 import numpy as np
 import librosa
@@ -449,7 +454,7 @@ def bar_table(mix, stems, off, P, duration):
     return rows
 
 
-def main(plots=False, bars=False):
+def main(bars=False):
     mix, stems = load_all()
     duration = len(mix) / SR
     (kt, kdb), (st, sdb), (ht, hdb) = drum_onsets(stems["drums"], SR)
@@ -570,4 +575,4 @@ NOTES = (
 
 
 if __name__ == "__main__":
-    main(plots="--plots" in sys.argv, bars="--bars" in sys.argv)
+    main(ARGS.bars)

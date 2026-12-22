@@ -11,12 +11,16 @@ Ported from the pdoom-video analysis (MIT):
 Text comes from data/lyrics.src.lrc (the FLAC's embedded LRC: an English line and its Chinese
 translation share one timestamp). This script never prints lyric text, only times and confidences.
 
-  python analysis/ctc_align.py
+  python analysis/ctc_align.py        (environment: CTC_T0 / CTC_T1 = only this window of the song, s; default all of it)
 """
+import argparse
 import json
 import re
 import sys
 from pathlib import Path
+
+if __name__ == "__main__":   # 先认参数再加载下面这些重的库：--help 不用等，没装也看得到
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
 
 import librosa
 import numpy as np

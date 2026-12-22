@@ -24,7 +24,7 @@ def measure(path, vf=None):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--vf")
     ap.add_argument("--per", type=float, default=0)

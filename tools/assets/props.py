@@ -28,6 +28,7 @@ the app serves them at /assets/props/ (vite.config.ts repo-assets).
 
 For tools/codex_gen.py: one isolated object, centred, generous empty margin all round, plain pure white background.
 """
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -158,39 +159,26 @@ def fix(dst: Path, holes: int) -> None:
 
 
 def main() -> None:
-    see_through = "--see-through" in sys.argv
-    args = sys.argv[1:]
-    edge = 0.0
-    if "--edge" in args:
-        i = args.index("--edge")
-        edge = float(args[i + 1])
-        del args[i:i + 2]
-    holes = 0
-    if "--holes" in args:
-        i = args.index("--holes")
-        nxt = args[i + 1] if i + 1 < len(args) else ""
-        holes = int(nxt) if nxt.isdigit() else 120
-        del args[i:i + (2 if nxt.isdigit() else 1)]
-    pats = [a for a in args if not a.startswith("--")]
-    if not pats:
-        sys.exit(__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="+", help="art/raw/ 里的文件名（不带 .png），可以用通配符，如 \"s_*\"")
+    ap.add_argument("--see-through", action="store_true", help="稍宽的白块都抠掉（窗格、圆环中间）")
+    ap.add_argument("--edge", type=float, default=0.0, metavar="PX", help="加一圈这么宽的白边（贴纸）")
+    ap.add_argument("--holes", type=int, default=0, metavar="[MIN]", help="被物体围住的白底也抠掉，至少 MIN 像素才算（不写数就是 120）")
+    ap.add_argument("--fix", action="store_true", help="只把 --holes 用到已经做好的 assets/props/ 贴纸上，不重新抠")
+    argv = sys.argv[1:]
+    for i in [i for i, x in enumerate(argv) if x == "--holes" and not "".join(argv[i + 1:i + 2]).isdigit()][::-1]:
+        argv.insert(i + 1, "120")           # --holes 后面直接跟名字：argparse 会把名字当成数
+    a = ap.parse_args(argv)
+    if a.fix and not a.holes:
+        ap.error("--fix 要和 --holes 一起用")
     OUT.mkdir(parents=True, exist_ok=True)
-    if "--fix" in args:
-        if not holes:
-            sys.exit("--fix needs --holes")
-        for pat in pats:
-            dsts = sorted(OUT.glob(f"{pat}.png"))
-            if not dsts:
-                print(f"{pat}: no {OUT.relative_to(ROOT).as_posix()}/{pat}.png")
-            for dst in dsts:
-                fix(dst, holes)
-        return
-    for pat in pats:
-        srcs = sorted(RAW.glob(f"{pat}.png"))
-        if not srcs:
-            print(f"{pat}: no {RAW.relative_to(ROOT).as_posix()}/{pat}.png")
-        for src in srcs:
-            run(src, see_through, edge, holes)
+    folder = OUT if a.fix else RAW
+    for name in a.names:
+        files = sorted(folder.glob(f"{name}.png"))
+        if not files:
+            print(f"{name}: no {folder.relative_to(ROOT).as_posix()}/{name}.png")
+        for f in files:
+            fix(f, a.holes) if a.fix else run(f, a.see_through, a.edge, a.holes)
 
 
 if __name__ == "__main__":

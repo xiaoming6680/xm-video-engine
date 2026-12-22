@@ -62,7 +62,7 @@ def model(name: str, repo: str, rate: str):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rate", default="", help="下载限速，如 12M（字节/秒）")
     a = ap.parse_args()
     env = dict(os.environ, UV_CACHE_DIR=str(HOME / ".cache" / "uv"), UV_LINK_MODE="copy",

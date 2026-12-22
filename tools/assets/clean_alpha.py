@@ -10,27 +10,22 @@ alpha edge. Per image:
      bilinear / mipmap filtering of the straight-alpha texture in the renderer never pulls in dark or stray colours.
 
   python tools/assets/clean_alpha.py assets/bg/city_far.png assets/bg/clouds_a.png ...
+  python tools/assets/clean_alpha.py --erode 1 assets/cut/hero.png     # characters, thin spires and lines: 1; clouds, buildings: 2 (default)
 """
+import argparse
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "qa"))
+from frames import cli, imread, imwrite  # noqa: E402
+
 ROOT = Path.cwd()  # run from the project root
 MIN_SPECK = 60
 ERODE = 2
 FEATHER = 0.9
-
-
-def read(p):
-    return cv2.imdecode(np.fromfile(str(p), np.uint8), cv2.IMREAD_UNCHANGED)
-
-
-def write(p, img):
-    p.parent.mkdir(parents=True, exist_ok=True)
-    ok, buf = cv2.imencode(".png", img)
-    buf.tofile(str(p))
 
 
 def bleed(rgb, a):
@@ -51,7 +46,7 @@ def bleed(rgb, a):
 
 
 def clean(src, erode=ERODE):
-    im = read(src)
+    im = imread(src, cv2.IMREAD_UNCHANGED)
     assert im.ndim == 3 and im.shape[2] == 4, f"{src} has no alpha"
     rgb, a = im[..., :3], im[..., 3].astype(np.float32) / 255.0
     a[a < 10 / 255] = 0
@@ -69,14 +64,18 @@ def clean(src, erode=ERODE):
     rgb2 = bleed(np.where(band[..., None] > 0, fixed, rgb), a2)
     out = np.dstack([rgb2, np.clip(a2 * 255 + 0.5, 0, 255).astype(np.uint8)])
     dst = ROOT / "assets" / "clean" / Path(src).name
-    write(dst, out)
+    imwrite(dst, out)
     print("cleaned", src, "->", dst.relative_to(ROOT), f"speck px removed {int(small.sum())}")
 
 
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="+", help="带透明通道的 PNG（相对项目根目录或绝对路径）")
+    ap.add_argument("--erode", type=int, default=ERODE, help=f"边缘往里收几个像素（默认 {ERODE}）")
+    a = ap.parse_args()
+    for p in a.files:
+        clean(ROOT / p, a.erode)
+
+
 if __name__ == "__main__":
-    # --erode N before the files (characters: 1, thin spires/lines: 1, clouds/buildings: 2)
-    args, er = sys.argv[1:], ERODE
-    if args and args[0] == "--erode":
-        er, args = int(args[1]), args[2:]
-    for p in args:
-        clean(ROOT / p if not Path(p).is_absolute() else Path(p), er)
+    cli(main)

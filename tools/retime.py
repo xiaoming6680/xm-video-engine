@@ -123,7 +123,7 @@ def interp(keys: list[tuple[float, float]], x: float) -> float:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="光流变速、补帧、像素运动模糊（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--name", required=True, help="输出的素材名：写到 assets/footage/<name>/（和输入同一个父目录）")
     ap.add_argument("--speed", type=float, help="恒定速度：0.25 = 4 倍慢放")

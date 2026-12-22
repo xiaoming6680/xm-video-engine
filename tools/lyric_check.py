@@ -59,7 +59,7 @@ def _cjk(s):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--lyrics", default="data/lyrics.json")
     ap.add_argument("--compare")
     ap.add_argument("--label", default="")

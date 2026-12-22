@@ -125,7 +125,7 @@ def grabcut_masks(paths: list[Path], at: int, pos: np.ndarray, neg: np.ndarray, 
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Roto：逐帧抠主体（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--name", required=True, help="输出名：写到 <帧目录>_<name>/")
     ap.add_argument("--at", type=int, default=1, help="在哪一帧上点 / 框（帧号，从 1 起）")

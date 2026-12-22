@@ -15,7 +15,7 @@ from common import VOICES, load_index, load_voxcpm, save_index, sections
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", required=True)
     ap.add_argument("--desc", required=True, help="音色描述（中文即可）")
     ap.add_argument("--text", default="", help="试读文本，默认第一段文案")
