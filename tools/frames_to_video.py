@@ -15,12 +15,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG  # noqa: E402
-
-
-def read(p):
-    return cv2.imdecode(np.fromfile(str(p), dtype=np.uint8), cv2.IMREAD_COLOR)
+sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
+from frames import FFMPEG, cli, imread  # noqa: E402
 
 
 def main():
@@ -52,7 +48,7 @@ def main():
     missing = [f for f in range(f0, f1) if src(f) is None]
     if missing:
         sys.exit(f"缺 {len(missing)} 帧，例如 {missing[:6]}")
-    h, w = read(src(f0)).shape[:2]
+    h, w = imread(src(f0)).shape[:2]
     vf = "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
     if a.res:
         W, H = a.res.split("x")
@@ -72,7 +68,7 @@ def main():
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     n = 0
     if a.card:
-        im = read(a.card)
+        im = imread(a.card)
         if im.shape[:2] != (h, w):
             im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
         bg = np.full_like(im, im[0, 0])
@@ -83,7 +79,7 @@ def main():
             p.stdin.write(fr.tobytes())
             n += 1
     for f in range(f0, f1):
-        p.stdin.write(read(src(f)).tobytes())
+        p.stdin.write(imread(src(f)).tobytes())
         n += 1
     p.stdin.close()
     if p.wait():
@@ -92,4 +88,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

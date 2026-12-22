@@ -6,7 +6,8 @@
   python tools/qa/seams.py out/draft/v1.mp4 --cuts 8.0,15.4          # 只看这几个时刻（视频秒）
   python tools/qa/seams.py out/draft/v1.mp4 --cues out/qa/cues.json  # 时间线的剪辑点（render.ts cues；歌曲秒，--start 换算）
   python tools/qa/seams.py ours.mp4 --ref 参考.mp4 [--ref-start 0]    # 复刻：同一处的接缝和参考并排比，列出两边各自多出的切点
-  选项：--from / --to（视频秒范围）、--fps 30、-o out/qa/seams（report.md、seams.json、每个切点的前后帧条）
+  选项：--from / --to（视频秒范围）、-o out/qa/seams（report.md、seams.json、每个切点的前后帧条）
+        --fps：每秒看几帧，默认各按片子自己的帧率（50、60 帧的隔一帧），24 帧的参考片不会被补出重复帧
 
 读报告：
   - 锚点：画面里“和背景最不一样”的部分的重心和散布（主体位置、大小）。好的切点要么锚点接住（位置相近），
@@ -17,28 +18,20 @@
 """
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from scipy.ndimage import median_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from frames import decode, decode_audio, duration, frame_diff  # noqa: E402
+from frames import cli, decode, decode_audio, font, frame_diff, video  # noqa: E402
 
 SMALL = (160, 90)      # 锚点、光流
 STRIP = (480, 270)     # 帧条
 WIN = 6                # 前后各看几帧（30 fps 时 0.2 s）
-
-
-def _font(px: int):
-    for f in ("C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/consola.ttf"):
-        if os.path.exists(f):
-            return ImageFont.truetype(f, px)
-    return ImageFont.load_default()
 
 
 # ---------------------------------------------------------------- 切点
@@ -195,7 +188,7 @@ def fmt_motion(v) -> str:
 # ---------------------------------------------------------------- 输出
 def strip_image(rows: list[tuple[str, dict]], out: Path):
     W, H = STRIP
-    f = _font(18)
+    f = font(18)
     img = Image.new("RGB", (W * 4 + 18, (H + 30) * len(rows)), (30, 30, 34))
     d = ImageDraw.Draw(img)
     for r, (title, m) in enumerate(rows):
@@ -227,7 +220,7 @@ def main():
     ap.add_argument("video")
     ap.add_argument("--from", dest="from_", type=float, default=0.0)
     ap.add_argument("--to", type=float)
-    ap.add_argument("--fps", type=float, default=30)
+    ap.add_argument("--fps", type=float, help="每秒看几帧（默认按片子自己的帧率，50、60 帧的隔一帧）")
     ap.add_argument("--cuts", help="只看这些时刻（视频秒，逗号分隔）")
     ap.add_argument("--cues", help="render.ts cues 导出的 JSON：用其中的剪辑点（cut → …）")
     ap.add_argument("--start", type=float, default=0.0, help="--cues 是歌曲秒：视频 0 秒对应的歌曲秒（VIDEO_START）")
@@ -237,14 +230,12 @@ def main():
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("-o", "--out", default="out/qa/seams")
     a = ap.parse_args()
-    sys.stdout.reconfigure(encoding="utf-8")
-    fps = a.fps
+    fps = a.fps or video(a.video).rate30
     t0 = a.from_
-    t1 = a.to or duration(a.video)
+    t1 = a.to or video(a.video).end
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    from frames import has_audio
-    aud = has_audio(a.video)
+    aud = video(a.video).audio
 
     gray = decode(a.video, t0, t1 - t0, fps)
     if a.cuts or a.cues:
@@ -257,14 +248,13 @@ def main():
 
     refs = []
     if a.ref:
-        rg = decode(a.ref, a.ref_start + t0, t1 - t0, fps)
-        rev = find_events(rg, fps)
-        raud = has_audio(a.ref)
-        refs = [measure(a.ref, a.ref_start + t0, k0, k1, fps, raud) for k0, k1 in rev]
+        rfps = a.fps or video(a.ref).rate30
+        rev = find_events(decode(a.ref, a.ref_start + t0, t1 - t0, rfps), rfps)
+        refs = [measure(a.ref, a.ref_start + t0, k0, k1, rfps, video(a.ref).audio) for k0, k1 in rev]
         for m in refs:
             m["t_ours"] = round(m["t"] - a.ref_start, 3)
 
-    lines = [f"# 接缝检查：{a.video}", "", f"范围 {t0:.2f}–{t1:.2f} s，{fps:g} fps；{len(ours)} 个切点 / 转场" + (f"；参考 {a.ref}（+{a.ref_start} s）{len(refs)} 个" if a.ref else ""), ""]
+    lines = [f"# 接缝检查：{a.video}", "", f"范围 {t0:.2f}–{t1:.2f} s，{fps:g} fps；{len(ours)} 个切点 / 转场" + (f"；参考 {a.ref}（+{a.ref_start} s，{rfps:g} fps）{len(refs)} 个" if a.ref else ""), ""]
     report = {"video": a.video, "ref": a.ref, "events": []}
     used = set()
     n_flag = 0
@@ -310,4 +300,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

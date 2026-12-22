@@ -17,6 +17,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from frames import pyplot  # noqa: E402
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -120,12 +123,7 @@ def main() -> None:
     (out / "report.md").write_text(rep, encoding="utf-8")
 
     try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
-        plt.rcParams["axes.unicode_minus"] = False
-        fig, axs = plt.subplots(4, 1, figsize=(14, 10), sharex=True)
+        fig, axs = pyplot().subplots(4, 1, figsize=(14, 10), sharex=True)
         for n in names:
             xs, ys, ss, _ = series[n]
             sp = np.concatenate([[np.nan], np.hypot(np.diff(xs), np.diff(ys)) * fps])

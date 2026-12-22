@@ -6,25 +6,21 @@
 --vf 在缩小之前先过一道 ffmpeg 滤镜（试锐化用）；--per 每隔多少秒打印一段的中位数。
 """
 import argparse
-import os
-import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
+from frames import cli, iter_frames, video  # noqa: E402
+
 W, H, RATE = 640, 360, 2
 
 
 def measure(path, vf=None):
-    chain = (f"{vf}," if vf else "") + f"fps={RATE},scale={W}:{H}:flags=area,format=gray"
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", chain, "-f", "rawvideo", "-"],
-                         capture_output=True, check=True).stdout
-    frames = np.frombuffer(raw, np.uint8).reshape(-1, H, W).astype(np.float32)
-    return np.array([ndimage.laplace(f).var() for f in frames])
+    step = max(1, round(video(path).fps / RATE))
+    return np.array([ndimage.laplace(f.astype(np.float32)).var() for f in iter_frames(path, size=(W, H), fmt="gray", step=step, pre=vf or "")])
 
 
 def main():
@@ -41,4 +37,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

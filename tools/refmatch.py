@@ -39,8 +39,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
-from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
-from frames import decode, duration, frame_diff  # noqa: E402
+from ffmpeg_path import FFMPEG, FFPROBE, duration  # noqa: E402
+from frames import decode, frame_diff  # noqa: E402
 
 ROOT = Path.cwd()  # 项目根目录：脚本可以留在引擎里原地跑
 APP = ROOT / "app"

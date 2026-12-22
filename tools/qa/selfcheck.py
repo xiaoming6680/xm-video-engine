@@ -31,6 +31,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
+import frames  # noqa: E402
+from ffmpeg_path import find_bun  # noqa: E402
 from project_config import video_start  # noqa: E402
 
 ROOT = Path.cwd()
@@ -49,19 +51,6 @@ def run(cmd: list[str], cwd: Path = ROOT, timeout: int = 1800) -> tuple[int, str
         return 124, "超时"
     except FileNotFoundError as e:
         return 127, str(e)
-
-
-def find_bun() -> str:
-    """bun: PATH, ~/.bun, or the npm shim (on Windows a .cmd, which CreateProcess only runs by its full path); as in refmatch.py."""
-    import os
-    import shutil
-    for c in (shutil.which("bun"), shutil.which("bun.cmd")):
-        if c:
-            return c
-    for c in (Path.home() / ".bun/bin/bun.exe", Path(os.environ.get("APPDATA", "")) / "npm/bun.cmd"):
-        if c.exists():
-            return str(c)
-    return "bun"
 
 
 def config_start() -> float:
@@ -94,22 +83,8 @@ def tech(rep: Report, video: Path, start: float):
 
 
 def motion_curve(video: Path) -> tuple[np.ndarray, float]:
-    import cv2
-    tmp = OUT / "_selfcheck_in.mp4"
-    tmp.write_bytes(video.read_bytes())
-    cap = cv2.VideoCapture(str(tmp))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    diff, prev = [], None
-    while True:
-        ok, f = cap.read()
-        if not ok:
-            break
-        g = cv2.cvtColor(cv2.resize(f, (160, int(f.shape[0] * 160 / f.shape[1]))), cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
-        diff.append(float(np.abs(g - prev).mean()) if prev is not None else 0.0)
-        prev = g
-    cap.release()
-    tmp.unlink()
-    return np.array(diff), fps
+    v = frames.video(video)
+    return frames.diffs(frames.iter_frames(video, size=v.fit(160), fmt="gray")) / 255, v.fps
 
 
 def materials(rep: Report, video: Path, start: float) -> tuple[np.ndarray, float]:
@@ -137,8 +112,8 @@ def materials(rep: Report, video: Path, start: float) -> tuple[np.ndarray, float
         try:
             review.onion(video, round(t0, 2), round(t1, 2), 12)
             rep.looks.append(OUT / f"{video.stem}_onion_{round(t0, 2):g}-{round(t1, 2):g}.jpg")
-        except SystemExit:
-            pass
+        except frames.MediaError as e:
+            print(f"洋葱皮 {t0:.2f}–{t1:.2f} 秒没出：{e}")
     rep.add("看片材料", "OK", f"联系表、运动量曲线、{len(picks)} 张洋葱皮（动作最大的几处：{', '.join(f'{p:.1f}s' for p in sorted(picks))}）")
     return sm, fps
 
