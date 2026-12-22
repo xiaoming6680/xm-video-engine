@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { AudioData } from './audio';
 import { Lyrics } from './lyrics';
-import { Compositor, FSPass, W, H, PW, PH, SCALE, SS_TAP, SUBFRAME, makeRT, clearRT, makeRenderer } from './gl';
+import { Compositor, FSPass, W, H, PW, PH, SCALE, SS_TAP, SUBFRAME, makeRT, clearRT, makeRenderer, rtScale } from './gl';
 import { DEFAULT_POST, Post, SHOULDER_GLSL, loadPaper, type PostParams } from './post';
 import { Hud } from './hud';
 import type { Cue, Frame, Scene, SceneClass, SceneCtx, PostOverrides, TrackPoint } from './scene';
@@ -11,6 +11,7 @@ import { loadFonts } from './type';
 import { glyphScope } from './glyphcheck';
 import { kfe, trackScope } from './tracks';
 import { Fx, type Edge, type EffectList } from './effects';
+import { gradeOf } from './grade';
 import { Comp, type Layer } from './layers';
 import type { Key } from './anim';
 
@@ -80,7 +81,8 @@ export interface RgbTime { lag: number; gray?: number }
 /** What a TimelineEntry.transition gets each frame. */
 export interface TransitionFrames { from: THREE.Texture; to: THREE.Texture; lt: number; dur: number; p: number }
 
-interface Loaded { entry: TimelineEntry; scene: Scene | null; error?: string; lastT: number }
+/** `ownGrade`：场景自己套调色（SceneCtx.takeGrade），引擎就不替它套整幅。 */
+interface Loaded { entry: TimelineEntry; scene: Scene | null; error?: string; lastT: number; ownGrade?: boolean }
 
 /** 效果条这一刻的 rgbTime；没写、lag 是 0 就没有。 */
 const rgbTimeOf = (e: TimelineEntry, t: number): RgbTime | null => {
@@ -234,7 +236,7 @@ export class Engine {
       const [k, v] = kv.split(':');
       if (k && v !== undefined && k in DEFAULT_POST) (this.urlPost as any)[k] = +v;
     }
-    this.ctx = { renderer: this.renderer, audio: this.audio, lyrics: this.lyrics, comp: this.comp, W, H, id: '', params: {}, start: 0, end: 0 };
+    this.ctx = { renderer: this.renderer, audio: this.audio, lyrics: this.lyrics, comp: this.comp, W, H, id: '', params: {}, start: 0, end: 0, takeGrade: () => { throw new Error('takeGrade 只能在场景里用'); } };
     this.post = new Post();
     // the paper scan takes a few hundred ms: load it before the first frame when the timeline or ?post= asks for it
     // (a scene that returns paperTex itself awaits loadPaper() in its own init)
@@ -252,7 +254,8 @@ export class Engine {
     glyphScope.id = `${e.id} (init)`;
     try {
       const mod = await e.load();
-      const s = new mod.default({ ...this.ctx, id: e.id, params: e.params ?? {}, start: e.start, end: e.end });
+      const takeGrade = () => { rec.ownGrade = true; return { effects: () => gradeOf(e), apply: (rt: THREE.WebGLRenderTarget) => this.gradeInPlace(rt, gradeOf(e)) }; };
+      const s = new mod.default({ ...this.ctx, id: e.id, params: e.params ?? {}, start: e.start, end: e.end, takeGrade });
       await s.init();
       rec.scene = s;
     } catch (err) {
@@ -568,6 +571,15 @@ export class Engine {
     return this.ghostRT.texture;
   }
 
+  /** 调色套在一张渲染目标上，原地换掉（grade.ts）；没调过的条目什么都不做。 */
+  private gradeInPlace(rt: THREE.WebGLRenderTarget, list: EffectList) {
+    if (!list.length) return;
+    const pxs = rtScale(rt), tmp = this.clipFx.acquire(rt.width, rt.height, pxs);
+    this.clipFx.run(this.renderer, rt.texture, tmp, list, { pxs });
+    this.comp.draw(this.renderer, tmp.texture, rt, { mode: 'replace', premult: false });
+    this.clipFx.release(tmp);
+  }
+
   /** Render and composite the scenes active at t, transitions included. */
   private scenes(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; post: PostParams } {
     const r = this.renderer;
@@ -605,6 +617,7 @@ export class Engine {
       glyphScope.id = e.id; glyphScope.t = t;
       try {
         ov = s.render(this.frameFor(e, ts, sceneSeeked ? 0 : dt, sceneSeeked && !s.stateful, false, idx > 0 ? under : null, tin, tout), rt);
+        if (!rec.ownGrade) this.gradeInPlace(rt, gradeOf(e));
       } catch (err) {
         console.error(`scene ${e.id} render error`, err);
         clearRT(r, rt, [0.25, 0.0, 0.0]);

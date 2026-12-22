@@ -20,6 +20,9 @@
 //            beats, bars, cuts; prints each segment's shape — 快出慢停, 对称缓动 … — and how far each key is from a beat)
 //   track:   bun scripts/render.ts track [--from a --to b] [--fps 30] [--out ../out/qa/track.json]
 //            (every frame: where each scene's tracked elements are on screen, Scene.track; for tools/qa/trackcheck.py)
+//   tone:    bun scripts/render.ts tone [--from a --to b] [--n 5] [--black 0.06] [--white 0.8] [--out ../out/qa/tone.json]
+//            不用参考片也能查发灰：每个条目中段取 --n 帧量亮度分位，报出黑位抬高（最暗的 1% 高过 --black）和高光不到顶（最亮的 1%
+//            低于 --white）的条目。纯黑边、细小的亮字不算。夜景、雾天本来就这样，只是挑出来给人看。--query grade=off 看没调过的
 //   glyphs:  bun scripts/render.ts glyphs [--from 0] [--to <end>] [--step 0.1]   (every character drawn in a font that lacks
 //            it — Canvas2D falls back to a system font, outlines come out blank; exit code 1 if any)
 //   --song <dir> (all modes): the song from <dir>/song.wav + audio.json + events.json (+ lyrics.json) instead of the
@@ -38,6 +41,7 @@ import { chromium, type Page } from 'playwright-core';
 import { mkdirSync as mkdirSync0, existsSync } from 'node:fs';
 import path from 'node:path';
 import { config, findFfmpeg, killTree, ancestors, watchParents } from './common';
+import { TONE_LIMITS, toneIssues, type Tone } from '../src/engine/tone';
 // (Bun on Windows throws EEXIST for an existing directory with a non-ASCII path, even with recursive)
 const mkdirSync = (p: string, o: { recursive: boolean }) => { if (!existsSync(p)) mkdirSync0(p, o); };
 
@@ -215,6 +219,29 @@ async function sheet(page: Page, times: number[], cols: number, out: string) {
   await Bun.write(out, Buffer.from(dataUrl.split(',')[1]!, 'base64'));
 }
 
+/** 每个条目量几帧明暗，打印一张表，发灰的标出来。 */
+async function tone(page: Page, from: number, to: number, out: string) {
+  const lim = { black: +opt('black', String(TONE_LIMITS.black))!, white: +opt('white', String(TONE_LIMITS.white))! }, n = Math.max(1, Math.round(+opt('n', '5')!));
+  const tl: { id: string; start: number; end: number }[] = await page.evaluate(() => (window as any).__pdoom.timeline);
+  const rows: { id: string; start: number; end: number; times: number[]; tone: Tone | null; issues: string[] }[] = [];
+  const pc = (v: number) => v.toFixed(2).padStart(6);
+  console.log(`${'条目'.padEnd(14)}${'时间'.padEnd(16)}最暗1%   5%   中位   95%  最亮1%  色度`);
+  for (const e of tl.filter((x) => x.end > from && x.start < to)) {
+    // 中段取样：开头的闪、结尾的溶解不算这个镜头的样子
+    const len = e.end - e.start, a = e.start + Math.min(0.4, 0.3 * len), b = e.end - Math.min(0.25, 0.2 * len);
+    const times = Array.from({ length: n }, (_, i) => a + ((b - a) * (i + 0.5)) / n);
+    const t: Tone | null = await page.evaluate((x) => (window as any).__pdoom.tone(x), times);
+    const issues = t ? toneIssues(t, lim) : [];
+    rows.push({ id: e.id, start: e.start, end: e.end, times, tone: t, issues });
+    console.log(`${e.id.padEnd(16)}${`${e.start.toFixed(2)}–${e.end.toFixed(2)}`.padEnd(16)}${t ? [t.p1, t.p5, t.p50, t.p95, t.p99, t.chroma].map(pc).join(' ') : '  全黑，没有可量的'}`);
+    for (const m of issues) console.log(`    ! ${m}`);
+  }
+  const gray = rows.filter((r) => r.issues.length);
+  console.log(gray.length ? `${rows.length} 个条目里 ${gray.length} 个发灰：${gray.map((r) => r.id).join('、')}` : `${rows.length} 个条目都没有发灰`);
+  mkdirSync(path.dirname(out), { recursive: true });
+  await Bun.write(out, JSON.stringify({ limits: lim, entries: rows }, null, 1));
+}
+
 async function video(page: Page, from: number, to: number, fps: number, out: string) {
   mkdirSync(path.dirname(out), { recursive: true });
   // the review films (beatcheck, animatic) only have to be watchable: a fast encode
@@ -344,6 +371,9 @@ try {
     console.log(`checked ${from}–${to} every ${step} s (and every scene's init): ${miss.length} missing glyph(s)`);
     for (const m of miss) console.log(`  ${m.ch} ${m.code}  ${m.how}  ×${m.n}  first ${m.first.toFixed(2)}s  scenes: ${m.scenes.join(', ')}  fonts: ${m.fonts.join(' | ')}`);
     if (miss.length) process.exitCode = 1;
+  } else if (mode === 'tone') {
+    const dur: number = await page.evaluate(() => (window as any).__pdoom.duration);
+    await tone(page, +opt('from', String(VIDEO_START))!, +opt('to', String(Math.min(dur, VIDEO_END)))!, path.resolve(opt('out', path.join(ROOT, 'out/qa/tone.json'))!));
   } else if (mode === 'cues') {
     const cues = await page.evaluate(() => (window as any).__pdoom.cues());
     const out = path.resolve(opt('out', path.join(ROOT, 'out/qa/cues.json'))!);

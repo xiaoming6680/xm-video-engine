@@ -32,13 +32,15 @@ function lamp(c: CanvasRenderingContext2D) {
 
 export default class DemoLook extends Scene {
   comp = new Comp(this.ctx, { bg: '#000000' });
+  /** 逐镜调色（src/grade.json）自己套，和镜头光学放在同一个调整层里：先调色，再过镜头，字都不受影响。 */
+  grade = this.ctx.takeGrade();
 
   override init() {
     const p = this.ctx.params as { place: 'street' | 'lamp'; at: [number, number, number]; look: (t: number) => EffectList; title: string; note: string; linger: number };
     const { start, end } = this.ctx, [x, y, zoom] = p.at;
     this.comp.layers = [
       { name: 'place', draw: p.place === 'lamp' ? lamp : street, cache: 'static', anchor: [x, y], scale: (t) => zoom * (1 + 0.05 * (t - start)) },
-      { name: 'look', adjustment: true, effects: p.look },
+      { name: 'look', adjustment: true, effects: (t) => [...this.grade.effects(), ...p.look(t)] },
       {
         name: 'title', motionBlur: false, opacity: (t) => (p.linger ? linger(t, end, p.linger) : 1), draw: (c) => {
           c.fillStyle = '#ffffff'; c.textBaseline = 'alphabetic';

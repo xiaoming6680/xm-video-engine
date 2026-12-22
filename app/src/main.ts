@@ -5,6 +5,7 @@ import { PW, PH, SCALE } from './engine/gl';
 import { makeTimeline } from './timeline';
 import { VIDEO_START, AUDIO, W, H } from './config';
 import { loadTracks } from './engine/tracks';
+import { loadGrade, strayGrades } from './engine/grade';
 import type { SceneClass } from './engine/scene';
 
 const params = new URLSearchParams(location.search);
@@ -46,10 +47,13 @@ async function boot() {
   const onlySet = ONLY ? new Set(ONLY.split(',')) : null;
   // (a 0.5 s margin: a frame's sub-frames reach half a shutter around it)
   const inSpan = SPAN?.length === 2 ? (e: { start: number; end: number }) => e.end > SPAN[0]! - 0.5 && e.start < SPAN[1]! + 0.5 : null;
-  // dragged keyframes (app/src/tracks.json, engine/tracks.ts): the preview and every export read the same file
-  await loadTracks();
+  // dragged keyframes (src/tracks.json, engine/tracks.ts) and per-entry grades (src/grade.json, engine/grade.ts): the
+  // preview and every export read the same files
+  await Promise.all([loadTracks(), loadGrade()]);
   await engine.init(onlySet || inSpan ? (e) => (!onlySet || onlySet.has(e.id)) && (!inSpan || inSpan(e)) : undefined);
   TIMELINE = engine.timeline;
+  // （只载入一部分条目时，没载入的那些对不上是正常的）
+  if (!onlySet && !inSpan) for (const k of strayGrades(TIMELINE.filter((e) => e.load))) console.warn(`src/grade.json 里的「${k}」对不上任何条目：切点挪过、改了名，或者写错了，这条调色没有用上`);
   if (EXPORT) setupExport();
   else setupPlayer();
 }
@@ -107,6 +111,12 @@ function setupExport() {
       const go = () => engine.render(t, 1 / 60, true, samples, shutter);
       const ready = engine.prepare(t, 1 / 60, samples, shutter);
       return ready ? ready.then(go) : go();
+    },
+    /** 这几个时刻各渲一帧，合在一起量明暗（engine/tone.ts；render.ts tone）。 */
+    async tone(times: number[]) {
+      const { toneOf } = await import('./engine/tone'), frames: Uint8Array[] = [];
+      for (const t of times) { await this.still(t); frames.push(await engine.readPixelsAsync()); }
+      return toneOf(frames, PW, PH);
     },
     /** The last rendered frame as a full-resolution (PW x PH) PNG, base64 (for stills at scale > 1). */
     async png() {

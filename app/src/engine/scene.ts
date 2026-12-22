@@ -6,6 +6,7 @@ import type { AudioData, AudioSample } from './audio';
 import type { Lyrics } from './lyrics';
 import type { Compositor } from './gl';
 import type { PostParams } from './post';
+import type { SceneGrade } from './grade';
 
 export interface SceneCtx {
   renderer: THREE.WebGLRenderer;
@@ -20,6 +21,11 @@ export interface SceneCtx {
   /** Entry window (song seconds). */
   start: number;
   end: number;
+  /**
+   * 这个条目的调色（src/grade.json）由场景自己套：画完画面、画字之前调，字就不受影响。拿过来以后引擎不再替它套整幅。
+   * 写在类的字段里：grade = this.ctx.takeGrade()，用法见 engine/grade.ts 开头。
+   */
+  takeGrade(): SceneGrade;
 }
 
 export interface Frame {
