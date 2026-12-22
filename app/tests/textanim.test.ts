@@ -1,12 +1,12 @@
 // 文字排版、选择器、动画器的测试（真字体、假画布）：bun test tests/textanim.test.ts
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { ctx, inFont, install, uninstall } from './textdom';
-import { font, measure, splitFace } from '../src/engine/type';
+import { font, glyphCommands, hasGlyph, measure, splitFace } from '../src/engine/type';
 import { faceHeights } from '../src/engine/textface';
 import { cascade, count, countAt, flicker, selectAmounts, settle, shiftChar, stateMatrix, TextBlock, wiggly, type TextAnimator } from '../src/engine/textanim';
 import { GOTHIC, mix, PIXEL, ROUND, WIDE } from '../src/library/kit/glyphs';
 
-beforeAll(install);
+beforeAll(() => install(['PressStart2P-Regular.ttf']));
 afterAll(uninstall);
 
 const near = (a: number, b: number, eps = 1e-3) => expect(Math.abs(a - b)).toBeLessThan(eps);
@@ -23,6 +23,19 @@ test('字体名带字重：font() 写进 CSS，宽度跟着变，中文替身跟
   expect(font('Lexend@300', 40)).toBe('300 40px "Lexend", "NotoSansSC-300"');
   expect(font('Archivo-1000-700', 40)).toBe('40px "Archivo-1000-700", "NotoSansSC-700"');
   expect(measure('Signal', 'InterTight@800', 100)).toBeGreaterThan(measure('Signal', 'InterTight@300', 100) + 5);
+});
+
+test('轮廓按画出来的字重取形：粗的笔画比细的宽', () => {
+  const stem = (w: number) => { const x = glyphCommands(`InterTight@${w}`, 'l', 1000)!.flatMap((c) => ('x' in c ? [c.x] : [])); return Math.max(...x) - Math.min(...x); };
+  expect(stem(200)).toBeLessThan(stem(400)); expect(stem(800)).toBeGreaterThan(stem(400) * 1.5);
+  expect(glyphCommands('NotSetUp', 'l', 1000)).toBeNull();
+});
+
+test('轮廓读不了的字体：提醒一次，当成查不了，不让整个画面崩', () => {
+  const warn = console.warn, said: string[] = [];
+  console.warn = (m: string) => { said.push(String(m)); };
+  try { expect(hasGlyph('PressStart2P', 'a')).toBeNull(); expect(glyphCommands('PressStart2P', 'a', 100)).toBeNull(); } finally { console.warn = warn; }
+  expect(said.length).toBe(1); expect(said[0]).toContain('PressStart2P');
 });
 
 test('一个词混几种字体：小写按 x 高对齐，全大写按大写高对齐，汉字不缩放', () => {

@@ -89,11 +89,11 @@ const g = globalThis as unknown as Record<string, unknown>;
 const KEYS = ['document', 'fetch', 'FontFace', 'Path2D'] as const;
 const saved = new Map<string, unknown>();
 
-/** 装上假浏览器并载入引擎的字体；测完调 uninstall 还原，别影响同一个进程里的其他测试。 */
-export async function install() {
+/** 装上假浏览器并载入引擎的字体；测完调 uninstall 还原，别影响同一个进程里的其他测试。broken 里的字体文件给一堆废字节。 */
+export async function install(broken: string[] = []) {
   for (const k of KEYS) saved.set(k, g[k]);
   g.document = { createElement: () => ({ width: 1, height: 1, getContext: () => new FakeCtx() }), fonts: { add() { /* 不用登记 */ }, ready: Promise.resolve(), check: () => true } };
-  g.fetch = async (u: string) => { const b = readFileSync(path.join(FONTS, u.replace(/^fonts\//, ''))); return { arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; };
+  g.fetch = async (u: string) => { const f = u.replace(/^fonts\//, ''), b = broken.includes(f) ? Buffer.from('not a font at all') : readFileSync(path.join(FONTS, f)); return { arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }; };
   g.FontFace = class { async load() { return this; } };
   g.Path2D = FakePath;
   await loadFonts();

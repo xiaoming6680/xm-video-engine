@@ -128,11 +128,21 @@ export async function loadFonts(): Promise<void> {
   await document.fonts.ready;
 }
 
-/** Does a family the engine registered have a glyph for ch? null: not one of ours (the browser uses a system font). */
+const unreadable = new Set<string>();
+/** 引擎登记过、opentype.js 也读得了的字体。浏览器画得出、这里读不了的（少见的格式）提醒一次，之后当成查不了的系统字体。 */
+function readable(family: string): boolean {
+  if (!bufCache.has(family) || unreadable.has(family)) return false;
+  try { ot(family); return true; } catch (e) {
+    unreadable.add(family);
+    console.warn(`字体 ${family} 的轮廓读不了（${e}）：照样能画，但缺字检查、空心字和换字查不到它有哪些字`);
+    return false;
+  }
+}
+
+/** Does a family the engine registered have a glyph for ch? null: not one of ours (the browser uses a system font), or a file opentype.js can't read. */
 export function hasGlyph(face: string, ch: string): boolean | null {
   const family = splitFace(face)[0];
-  if (!bufCache.has(family)) return null;
-  return ot(family).charToGlyphIndex(ch) > 0;
+  return readable(family) ? ot(family).charToGlyphIndex(ch) > 0 : null;
 }
 
 /** 用这个字体写 ch 时，画出来的是引擎的字形吗：字体自己有，或它的中文替身有。不是引擎登记的字体查不了，算有。 */
@@ -251,13 +261,13 @@ export function fitSize(text: string, family: string, maxWidth: number, max = 40
 /**
  * One glyph's outline as opentype commands, its origin at (x, baselineY), at the weight Canvas2D draws ('@weight', or 400
  * for a variable font without one). A glyph the family lacks (Chinese) is its Chinese stand-in's, as Canvas2D draws it.
- * null: the family is not one of ours.
+ * null: the family is not one of ours, or its outlines can't be read.
  */
 export function glyphCommands(face: string, ch: string, size: number, x = 0, y = 0): opentype.PathCommand[] | null {
   const [family, weight] = splitFace(face);
-  if (!bufCache.has(family)) return null;
+  if (!readable(family)) return null;
   let f = ot(family), glyph = f.charToGlyph(ch);
-  if (glyph.index === 0 && bufCache.has(cjkFor(face))) { f = ot(cjkFor(face)); glyph = f.charToGlyph(ch); }
+  if (glyph.index === 0 && readable(cjkFor(face))) { f = ot(cjkFor(face)); glyph = f.charToGlyph(ch); }
   if (glyph.index === 0 && outlineMiss.hook && ch.trim()) outlineMiss.hook(ch, face);
   const variable = !!(f.tables as Record<string, unknown>).fvar;
   return glyph.getPath(x, y, size, variable ? { variation: { wght: weight ?? 400 } } as opentype.RenderOptions : undefined, f).commands;
