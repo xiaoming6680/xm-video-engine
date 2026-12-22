@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "tools")]  # 只复制了 analysis 模块时，ffmpeg_path.py 在 analysis/ 里
-from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
+from ffmpeg_path import FFMPEG, MediaError, probe  # noqa: E402
 
 ROOT = Path.cwd()
 AUDIO, DATA = ROOT / "audio", ROOT / "data"
@@ -47,8 +47,10 @@ def step_lyrics_src(src):
     if lrc.exists() or not src:
         return
     # MP3 的 USLT 帧在 ffprobe 里带语言后缀（网易云下载的是 lyrics-zho、也见过 lyrics-eng），所以按前缀找
-    r = subprocess.run([FFPROBE, "-v", "quiet", "-show_entries", "format_tags", "-of", "json", str(src)], capture_output=True)
-    tags = json.loads(r.stdout or b"{}").get("format", {}).get("tags", {})
+    try:
+        tags = probe(src, "format_tags").get("format", {}).get("tags", {})
+    except MediaError as e:
+        sys.exit(str(e))
     for key, text in tags.items():
         if key.lower().startswith(("lyrics", "unsyncedlyrics")) and text.strip():
             lrc.write_text(text, encoding="utf-8")

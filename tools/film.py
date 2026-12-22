@@ -35,15 +35,9 @@ import urllib.parse
 import zipfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "qa")]
+from ffmpeg_path import FFMPEG, MediaError, cli, probe, rate, stream  # noqa: E402
 from project_config import video_range  # noqa: E402
-
-for _s in (sys.stdout, sys.stderr):
-    try:
-        _s.reconfigure(encoding="utf-8", errors="replace")  # Windows 默认 GBK，中文段名和备注不能乱码
-    except AttributeError:
-        pass
 
 ROOT = Path.cwd()
 FILM = ROOT / "film"
@@ -83,18 +77,11 @@ def rel(p):
         return str(p)
 
 
-def probe(path):
-    r = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", str(path)],
-                       capture_output=True, text=True, encoding="utf-8")
-    if r.returncode:
-        sys.exit(f"读不了 {path}：{r.stderr.strip()[:200]}")
-    d = json.loads(r.stdout)
-    out = {"dur": float(d["format"].get("duration", 0)), "w": 0, "h": 0, "fps": 60.0}
-    for st in d.get("streams", []):
-        if st.get("codec_type") == "video":
-            n, m = st["r_frame_rate"].split("/")
-            out.update(w=st["width"], h=st["height"], fps=float(n) / float(m or 1))
-    return out
+def media(path):
+    """时长、宽高、帧率；只有声音的文件宽高是 0。"""
+    info = probe(path)
+    v = stream(info, "video")
+    return {"dur": float(info["format"].get("duration") or 0), "w": v["width"] if v else 0, "h": v["height"] if v else 0, "fps": rate(v["r_frame_rate"]) if v else 60.0}
 
 
 def mmss(t):
@@ -199,7 +186,7 @@ def cmd_init(a):
     if STATE.exists():
         sys.exit("film/film.json 已经有了：不覆盖。要重新分段用 recut")
     song = a.song or ("audio/song.wav" if (ROOT / "audio/song.wav").exists() else "")
-    dur = probe(song)["dur"] if song else 0.0
+    dur = media(song)["dur"] if song else 0.0
     t0, t1 = film_range(a.range, dur)
     if t1 <= t0:
         sys.exit("不知道片子多长：给 --song 或 --range 起,止")
@@ -230,7 +217,7 @@ def cmd_recut(a):
 def make_proxy(src, dst, a0=None, a1=None):
     """关键帧密（好拖）、响度拉平（切版本音量不跳）。只给页面和连播用，成片还是从原文件出。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    info = probe(src)
+    info = media(src)
     scale = "scale=-2:720:flags=lanczos" if info["w"] >= info["h"] else "scale=720:-2:flags=lanczos"  # 竖版也不压扁
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y"]
     if a0 is not None:
@@ -282,11 +269,12 @@ GUARD_BLOCK = 10.0  # 任一块的平均差超过它（0–255）就算动到了
 
 
 def gray_frame(path, t):
-    import numpy as np
-    r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-ss", f"{max(t, 0):.3f}", "-i", str(path), "-frames:v", "1", "-vf", f"scale={GW}:{GH},format=gray", "-f", "rawvideo", "-"], capture_output=True)
-    if len(r.stdout) < GW * GH:
+    """t 秒时屏幕上那一帧的灰度小图；超出片长返回 None。"""
+    from frames import frame_at, video
+    try:
+        return frame_at(path, video(path).index(max(t, 0)), (GW, GH), "gray").astype(float)
+    except MediaError:
         return None
-    return np.frombuffer(r.stdout[:GW * GH], dtype=np.uint8).astype(float).reshape(GH, GW)
 
 
 def frame_diff(fa, fb):
@@ -391,7 +379,7 @@ def cmd_add(a):
         sys.exit(f"{vid} 已经有了：版本不覆盖，换个 --id")
     if not re.fullmatch(r"[\w.-]+", vid):
         sys.exit("版本号只用字母、数字、点、横线、下划线")
-    info = probe(src)
+    info = media(src)
     off = pick_offset(s, src, a.offset)
     f = MEDIA / f"{vid}.mp4"
     if a.no_proxy:
@@ -594,7 +582,7 @@ def cmd_assemble(a):
     if not s["versions"]:
         sys.exit("还没有版本：先 film.py add")
     by = {x["id"]: x for x in s["versions"]}
-    last = probe(ROOT / s["versions"][-1]["file"])
+    last = media(ROOT / s["versions"][-1]["file"])
     fps = last["fps"]
     w, h = (int(x) for x in a.res.split("x")) if a.res else (last["w"], last["h"])
     inputs, parts, rows = [], [], []
@@ -648,7 +636,7 @@ def cmd_assemble(a):
     # 新版 ffmpeg 写法是 -/filter_complex 文件，旧版是 -filter_complex_script 文件
     if subprocess.run(cmd + ["-/filter_complex"] + rest, cwd=ROOT).returncode and subprocess.run(cmd + ["-filter_complex_script"] + rest, cwd=ROOT).returncode:
         sys.exit("拼接失败")
-    got = probe(out)
+    got = media(out)
     print(f"写好 {rel(out)}：{got['dur']:.3f} 秒（应为 {n_total / fps:.3f}）")
     for sid, how in rows:
         print(f"  {sid} ← {how or '都不要（黑场）'}")
@@ -817,4 +805,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

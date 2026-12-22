@@ -55,6 +55,9 @@ def ensure():
     if not lack:
         return
     py = venv_python()
+    if not py.exists() and {"-h", "--help"} & set(sys.argv[1:]):      # 还没装环境也能看说明
+        print(f"usage: {Path(sys.argv[0]).name} …（参数的完整说明要先装配乐环境：python {HERE / 'setup_audio.py'}）\n{sys.modules['__main__'].__doc__}")
+        sys.exit(0)
     if py.exists() and Path(sys.executable).resolve() != py.resolve():
         env = dict(os.environ, PYTHONUTF8="1")
         sys.exit(subprocess.run([str(py), *sys.argv], env=env).returncode)

@@ -83,7 +83,7 @@ def rms_db(x):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="hold the last sung note on after the backing stops")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mix", default="audio/song.wav")
     ap.add_argument("--vocals", default="audio/stems/vocals.wav")
     ap.add_argument("--inst", default="audio/stems/instrumental.wav")

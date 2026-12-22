@@ -23,10 +23,11 @@
 
 ## 快速开始
 
-需要 Python、[ffmpeg](https://ffmpeg.org)、[bun](https://bun.sh)、Edge 或 Chrome，以及一个 Agent（比如 [Claude Code](https://claude.com/claude-code)）。
+需要 Python（3.10–3.13）、[ffmpeg](https://ffmpeg.org)、[bun](https://bun.sh)、Edge 或 Chrome，以及一个 Agent（比如 [Claude Code](https://claude.com/claude-code)）。
 
 ```bash
 git clone https://github.com/xiaoming6680/xm-video-engine.git 引擎
+pip install -r 引擎/requirements.txt
 python 引擎/tools/new_project.py 我的新MV app
 cd 我的新MV && python ../引擎/analysis/run.py 歌.flac
 ```

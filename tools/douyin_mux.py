@@ -17,11 +17,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
+from ffmpeg_path import FFMPEG, cli, duration  # noqa: E402
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("audio")
     ap.add_argument("-o", "--out", required=True)
@@ -36,9 +36,7 @@ def main() -> None:
     ap.add_argument("--fps", default="60")
     a = ap.parse_args()
 
-    probe = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "json", a.video],
-                           capture_output=True, text=True, check=True)
-    dur = float(json.loads(probe.stdout)["format"]["duration"])
+    dur = duration(a.video)
     start = a.audio_start
     if a.audio_downbeat is not None:
         start = json.loads(Path("data/audio.json").read_text(encoding="utf-8"))["downbeats"][a.audio_downbeat]
@@ -63,4 +61,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

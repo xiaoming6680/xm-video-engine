@@ -5,6 +5,7 @@
 挑条：CER 低、语调起伏大、没有超长停顿；挑好写进 index.json 的 "_chosen"：{"段": "段_2.wav", ...}。
 模型：Qwen/Qwen3-ASR-1.7B（Apache-2.0）。
 """
+import argparse
 import re
 import sys
 import types
@@ -34,10 +35,12 @@ def cer(ref: str, hyp: str) -> float:
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("folder", nargs="?", type=Path, default=TAKES, help="要听写的目录（有 index.json），默认 tts/out/takes")
+    folder = ap.parse_args().folder
     import torch
     from qwen_asr import Qwen3ASRModel
 
-    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else TAKES
     index = load_index(folder)
     model = Qwen3ASRModel.from_pretrained(str(MODELS / "Qwen3-ASR-1.7B"), dtype=torch.bfloat16, device_map="cuda:0",
                                           max_inference_batch_size=8, max_new_tokens=512)

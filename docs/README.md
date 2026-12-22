@@ -125,7 +125,8 @@
 | 3D 东西放进实拍画面（反求摄像机） | 运动恢复结构 + 光束法平差 | `tools/camtrack.py` → `engine/track.ts` 的 `camera(t)`、`points`、`groundY`，示例 `?camtrack` |
 | 粒子：火花、尘、雪、字散开 | 实例化的 three.js 点 | `engine/particles.ts`（当 three 图层用，跟合成摄像机） |
 | 复古后期：CRT、VHS、故障、网点、调色 | 后期着色器 | `engine/post.ts` 的参数（默认全关），取值见[复刻配方](复刻配方.md) |
-| 照着参考片复刻一个镜头 | 逐帧对照 | [复刻配方](复刻配方.md)、`tools/refmatch.py`、技能 `mv-refmatch` |
+| 照着参考片复刻一个镜头 | 逐帧对照 | [复刻配方](复刻配方.md)、`tools/ref.py`、技能 `mv-refmatch` |
+| 画面比参考灰、比参考亮 | 逐镜头对亮度分布 | `tools/ref.py tone --fit` → `app/src/grade.json` |
 | 选字体、一个词混几种字 | 出对比图；按代号逐字挑字体 | `tools/font_sheet.py`；`library/kit/glyphs.ts` 的 `mix` |
 
 `app/` 怎么写场景、怎么预览：[场景渲染](场景渲染.md)。
@@ -197,4 +198,5 @@
 - 分析、抠图、深度模型怎么选，许可证：[模型选型](模型选型.md)
 - `app` 的核心模块在 `app/src/engine/`，每个文件开头有说明。`config.ts` 是项目设置，`timeline.ts` 是剪辑表（表格见[场景渲染](场景渲染.md)末尾）
 - 自测用的合成曲 `tools/make_test_song.py`；清晰度粗测 `tools/sharpness.py`；MMD 手臂反解 `tools/pose_arm.py`；参考片建拍子网格 `tools/grid_song.py`
+- 自己写脚本要读视频里的帧时用 `tools/qa/frames.py`（`frame_at`、`iter_frames`、`decode`）：颜色矩阵、帧号、中文路径都处理好了；`cv2.VideoCapture` 和直接调 ffmpeg 读出来的颜色、帧号常常是错的
 - 写出来的通用工具可以回流到引擎，说清用途和用法即可

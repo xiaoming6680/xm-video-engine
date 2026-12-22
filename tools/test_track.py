@@ -28,7 +28,7 @@ def texture(seed: int, w: int, h: int) -> np.ndarray:
 
 def write_seq(d: Path, frames: list[np.ndarray]):
     for i, f in enumerate(frames):
-        cv2.imwrite(str(d / f"{i + 1:05d}.png"), f)
+        track.imwrite(d / f"{i + 1:05d}.png", f)
     (d / "meta.json").write_text(json.dumps({"fps": 30, "first": 1, "last": len(frames), "width": W, "height": H, "pattern": "#####.png"}), encoding="utf-8")
 
 
@@ -38,8 +38,11 @@ class TrackTest(unittest.TestCase):
         shifts = [(100 + 40 * np.sin(i / 6), 100 + 25 * np.cos(i / 9)) for i in range(40)]
         frames = [cv2.warpAffine(big, np.float32([[1, 0, -sx], [0, 1, -sy]]), (W, H), flags=cv2.INTER_LINEAR) for sx, sy in shifts]
         with tempfile.TemporaryDirectory() as td:
-            d = Path(td)
+            d = Path(td) / "素材 一!"                     # 路径里有中文也要读得了
+            d.mkdir()
             write_seq(d, frames)
+            track.main(["pick", str(d), "--at", "20"])
+            self.assertTrue((d / "pick_00020.png").exists())
             track.main(["point", str(d), "--at", "20", "--points", "300,180", "150,90"])
             r = json.loads((d / "track_point.json").read_text(encoding="utf-8"))
         sx0, sy0 = shifts[19]

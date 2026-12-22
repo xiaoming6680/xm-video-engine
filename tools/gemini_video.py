@@ -109,7 +109,7 @@ def upload(path: Path) -> dict:
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--prompt")
     ap.add_argument("--video", action="append", default=[])
     ap.add_argument("--model", default="gemini-2.5-pro")

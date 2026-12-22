@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
+from ffmpeg_path import FFMPEG, cli, duration  # noqa: E402
 
 ROOT = Path.cwd()
 
@@ -59,7 +59,7 @@ def _cjk(s):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--lyrics", default="data/lyrics.json")
     ap.add_argument("--compare")
     ap.add_argument("--label", default="")
@@ -72,8 +72,7 @@ def main():
 
     main_doc = json.loads((ROOT / a.lyrics).read_text(encoding="utf-8"))
     cmp_doc = json.loads((ROOT / a.compare).read_text(encoding="utf-8")) if a.compare else None
-    dur = float(subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                                str(ROOT / a.audio)], capture_output=True, text=True).stdout.strip())
+    dur = duration(ROOT / a.audio)
     words = [w for d in (main_doc, cmp_doc) if d for l in d.get("lines", []) for w in l.get("words", [])]
     t0 = a.t0 if a.t0 is not None else max(0.0, min((w["start"] for w in words), default=0) - 2)
     t1 = a.t1 if a.t1 is not None else min(dur, max((w["end"] for w in words), default=dur) + 2)
@@ -121,4 +120,4 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

@@ -89,6 +89,7 @@ def add(dst, m, vertical):
         point_shared(dst / "tools" / "audio" / "_env.py", BASE / "tools" / "audio")
     elif m == "tts" and copy_dir(BASE / "tts", dst / "tts", SKIP_TTS):
         point_shared(dst / "tts" / "common.py", BASE / "tts")
+        shutil.copy(BASE / "tools" / "ffmpeg_path.py", dst / "tts" / "ffmpeg_path.py")  # common.py 要用
     elif m == "skills":
         copy_dir(BASE / ".claude" / "skills", dst / ".claude" / "skills", SKIP)
 

@@ -26,7 +26,7 @@ def ref_text_of(ref: Path) -> str:
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ref", required=True)
     ap.add_argument("--ref-text", default="")
     ap.add_argument("--takes", type=int, default=3)

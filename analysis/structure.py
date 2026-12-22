@@ -12,6 +12,7 @@ Bars come from data/audio.json's downbeats (bar k starts at downbeats[k], same a
 analyze.py once first; without it the times are printed unsnapped. Prints times and labels only.
 MuQ's weights are CC-BY-NC 4.0: see the base engine's docs/模型选型.md before using this on paid work.
 """
+import argparse
 import json
 import os
 import subprocess
@@ -159,6 +160,7 @@ def main():
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     if Path(sys.executable).resolve() != PY.resolve():
         relaunch()
     main()

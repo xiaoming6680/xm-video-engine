@@ -2,7 +2,7 @@
 
   python tools/qa/flowcurve.py 视频.mp4 [--from a --to b] [--ref 参考.mp4 --ref-start 0] [--audio-json refs/x/audio.json] -o out/qa/flow.png
 
-每帧（320 宽灰度，Farnebäck 光流）：
+每帧（320 宽灰度，Farnebäck 光流；按片子自己的帧率看，50、60 帧的隔一帧，速度都折成每 1/30 秒，两支片比得到一起）：
   平移   光流的中位数（画面整体往哪走，px/帧 @320 宽）
   推拉   光流的散度（> 0 推近、< 0 拉远）
   跟随占比  这一帧的变化里，能被“跟着光流挪过去”解释掉的比例：高 = 东西在连续移动；低 = 东西在凭空出现 / 消失 / 换色
@@ -18,11 +18,13 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from frames import decode, duration  # noqa: E402
+from frames import cli, decode, pyplot, video  # noqa: E402
 
 
 def analyse(path: str, a: float, b: float):
-    fr = decode(path, a, b - a, 30, (320, 180), gray=True)
+    fps = video(path).rate30
+    unit = fps / 30
+    fr = decode(path, a, b - a, fps, (320, 180), gray=True)
     h, w = fr.shape[1:]
     gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
     rows = []
@@ -40,7 +42,7 @@ def analyse(path: str, a: float, b: float):
         div = float(np.mean(np.gradient(flow[..., 0], axis=1) + np.gradient(flow[..., 1], axis=0)))
         speed = float(np.median(mag[mov])) if mov.any() else 0.0
         follow = 1 - comp / raw if raw > 0.5 else np.nan
-        rows.append((a + i / 30, dx, dy, speed, div * 100, follow, raw))
+        rows.append((a + i / fps, dx * unit, dy * unit, speed * unit, div * 100 * unit, follow, raw))
     return np.array(rows)
 
 
@@ -62,7 +64,7 @@ def report(name: str, R: np.ndarray, fast: float, beats: np.ndarray) -> list[str
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--from", dest="from_", type=float, default=0.0)
     ap.add_argument("--to", type=float)
@@ -72,7 +74,7 @@ def main() -> None:
     ap.add_argument("--fast", type=float, default=2.0, help="多快算快（px/帧 @320 宽）")
     ap.add_argument("-o", "--out", default="out/qa/flow.png")
     a = ap.parse_args()
-    to = a.to if a.to else duration(a.video)
+    to = a.to if a.to else video(a.video).end
 
     beats = np.array([])
     if a.audio_json:
@@ -88,12 +90,7 @@ def main() -> None:
         lines = report("参考", ref, a.fast, beats) + [""] + lines
     print("\n".join(lines))
 
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
-    plt.rcParams["axes.unicode_minus"] = False
-    fig, axs = plt.subplots(4, 1, figsize=(14, 9), sharex=True)
+    fig, axs = pyplot().subplots(4, 1, figsize=(14, 9), sharex=True)
     for R, lab, col in ([(ref, "参考", "#888")] if ref is not None else []) + [(ours, "我们", "#d22")]:
         axs[0].plot(R[:, 0], R[:, 3], color=col, label=lab)
         axs[1].plot(R[:, 0], R[:, 1], color=col)
@@ -115,4 +112,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

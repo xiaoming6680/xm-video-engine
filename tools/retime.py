@@ -14,14 +14,14 @@ app 里照样用 loadFootage 读。光流用 OpenCV 自带的 DIS（不用下载
 结果写到 assets/footage/<name>/（00001.jpg … + meta.json），帧格式跟原素材（png 素材出 png）。
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "qa")]
+from frames import begin_sequence, cli, finish_sequence, imread, imwrite  # noqa: E402
 from track import frame_paths, load_meta  # noqa: E402
 
 PRESETS = {"ultrafast": cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST, "fast": cv2.DISOPTICAL_FLOW_PRESET_FAST, "medium": cv2.DISOPTICAL_FLOW_PRESET_MEDIUM}
@@ -90,10 +90,7 @@ class Source:
         if i not in self.imgs:
             if len(self.imgs) > 8:
                 self.imgs.pop(next(iter(self.imgs)))
-            im = cv2.imread(str(self.paths[i]), cv2.IMREAD_UNCHANGED)
-            if im is None:
-                sys.exit(f"读不了 {self.paths[i]}")
-            self.imgs[i] = im
+            self.imgs[i] = imread(self.paths[i], cv2.IMREAD_UNCHANGED)
         return self.imgs[i]
 
     def gray(self, i: int) -> np.ndarray:
@@ -126,7 +123,7 @@ def interp(keys: list[tuple[float, float]], x: float) -> float:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="光流变速、补帧、像素运动模糊（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--name", required=True, help="输出的素材名：写到 assets/footage/<name>/（和输入同一个父目录）")
     ap.add_argument("--speed", type=float, help="恒定速度：0.25 = 4 倍慢放")
@@ -163,7 +160,7 @@ def main(argv=None):
         dur = a.duration or src_len / k
     n_out = int(np.floor(dur * fps_out + 1e-6)) + 1
     out = d.parent / a.name
-    out.mkdir(parents=True, exist_ok=True)
+    tmp = begin_sequence(out)
     ext = src.meta["pattern"].split(".")[-1]
     for j in range(n_out):
         t = j / fps_out
@@ -178,15 +175,13 @@ def main(argv=None):
         else:
             frame = src.at(min(src_len, max(0.0, s_of(t))))
         img = np.clip(frame + 0.5, 0, 255).astype(np.uint8)
-        p = out / f"{j + 1:05d}.{ext}"
-        cv2.imwrite(str(p), img, [cv2.IMWRITE_JPEG_QUALITY, 95] if ext == "jpg" else [])
+        imwrite(tmp / f"{j + 1:05d}.{ext}", img)
         if j % 30 == 0 or j == n_out - 1:
             print(f"\r{j + 1}/{n_out}", end="", flush=True)
     print()
-    meta = {**src.meta, "fps": fps_out, "first": 1, "last": n_out, "duration": n_out / fps_out, "source": f"retime of {d.name}"}
-    (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    finish_sequence(out, {**src.meta, "fps": fps_out, "first": 1, "last": n_out, "duration": n_out / fps_out, "source": f"retime of {d.name}"})
     print(f"写好 {out}：{n_out} 帧，{fps_out:g} fps")
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

@@ -16,7 +16,6 @@ docs/检查和评审.md「技术」。响度不设目标、不判对错（B 站�
 色彩标签、真峰值、音画偏移、空帧任何一项不过时退出码为 1（闪光、重击只是提示）。片头有卡片时加 --lead 秒数，否则音画偏移会误报。
 """
 import argparse
-import json
 import re
 import subprocess
 import sys
@@ -26,7 +25,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
+from ffmpeg_path import FFMPEG, MediaError, cli, probe, stream  # noqa: E402
+from frames import iter_frames, video  # noqa: E402
 from project_config import video_start  # noqa: E402
 
 MAX_TP = -1.0                         # 真峰值上限（dBTP）：再高 AAC 编码后会爆音
@@ -57,21 +57,14 @@ def black_segments(path: str) -> list[tuple[float, float]]:
 # ---------------------------------------------------------------- 闪光
 def region_luma(path: str, gw: int = 3, gh: int = 3) -> tuple[np.ndarray, float]:
     """每帧每区的平均线性相对亮度 (n, gh*gw)，和帧率。"""
-    s = json.loads(run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "json", path]))
-    num, den = s["streams"][0]["r_frame_rate"].split("/")
-    fps = float(num) / float(den)
     w, h = 32 * gw, 18 * gh
-    raw = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", f"scale={w}:{h}:flags=area,format=rgb24", "-an", "-f", "rawvideo", "-"],
-                         capture_output=True, check=True).stdout
-    fr = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
     c = np.arange(256) / 255.0
     lut = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).astype(np.float32)
     out = []
-    for k in range(0, len(fr), 600):
-        f = lut[fr[k:k + 600]]
-        y = f[..., 0] * 0.2126 + f[..., 1] * 0.7152 + f[..., 2] * 0.0722
-        out.append(y.reshape(len(y), gh, h // gh, gw, w // gw).mean(axis=(2, 4)).reshape(len(y), gh * gw))
-    return np.concatenate(out), fps
+    for f in iter_frames(path, size=(w, h)):
+        y = lut[f] @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        out.append(y.reshape(gh, h // gh, gw, w // gw).mean(axis=(1, 3)).ravel())
+    return np.stack(out), video(path).fps
 
 
 def transitions(y: np.ndarray, dy: float = FLASH_DY, dark: float = FLASH_DARK) -> list[int]:
@@ -130,8 +123,7 @@ def flash_report(ys: np.ndarray, fps: float) -> dict[str, list[tuple[float, floa
 
 # ---------------------------------------------------------------- 音画偏移
 def stream_starts(path: str) -> dict[str, float]:
-    s = json.loads(run([FFPROBE, "-v", "error", "-show_entries", "stream=codec_type,start_time", "-of", "json", path]))
-    return {x["codec_type"]: float(x.get("start_time", 0) or 0) for x in s["streams"]}
+    return {x["codec_type"]: float(x.get("start_time", 0) or 0) for x in probe(path)["streams"]}
 
 
 def av_offset(video: str, song: str, start: float, dur: float = 20.0, sr: int = 48000, lead: float = 0.0) -> int | None:
@@ -186,14 +178,7 @@ def config_video_start(root: Path) -> float:
     return video_start(root)
 
 
-def color_tags(path: str) -> dict:
-    out = run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
-               "stream=width,height,r_frame_rate,pix_fmt,color_space,color_primaries,color_transfer,color_range", "-of", "json", path])
-    return json.loads(out)["streams"][0]
-
-
 def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--song", help="原曲（量音画偏移）；默认项目的 audio/song.wav（存在时）")
@@ -206,7 +191,9 @@ def main() -> None:
     bad = False
     root = Path.cwd()
 
-    v = color_tags(a.video)
+    v = stream(probe(a.video), "video")
+    if not v:
+        raise MediaError(f"{a.video} 里没有画面")
     print(f"视频：{v['width']}x{v['height']} {v['r_frame_rate']} {v['pix_fmt']}")
     tags = (v.get("color_space"), v.get("color_primaries"), v.get("color_transfer"))
     ok = tags == ("bt709", "bt709", "bt709")
@@ -225,8 +212,7 @@ def main() -> None:
     if song:
         start = a.start if a.start is not None else config_video_start(root)
         if a.start is None:                                  # 导出按整帧对齐起点（render-par：round(VIDEO_START × fps) / fps），基准也对齐
-            fr = json.loads(run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "json", a.video]))["streams"][0]["r_frame_rate"].split("/")
-            fps_v = float(fr[0]) / float(fr[1])
+            fps_v = video(a.video).fps
             start = round(start * fps_v) / fps_v
         off = av_offset(a.video, song, start, lead=a.lead)
         st = stream_starts(a.video)
@@ -274,4 +260,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

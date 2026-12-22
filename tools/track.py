@@ -25,6 +25,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
+from frames import cli, imread, imwrite  # noqa: E402
+
 
 def load_meta(d: Path) -> dict:
     m = d / "meta.json"
@@ -40,10 +43,7 @@ def frame_paths(d: Path, meta: dict) -> list[Path]:
 
 
 def gray(p: Path) -> np.ndarray:
-    im = cv2.imread(str(p), cv2.IMREAD_GRAYSCALE)
-    if im is None:
-        sys.exit(f"读不了 {p}")
-    return im
+    return imread(p, cv2.IMREAD_GRAYSCALE)
 
 
 LK = dict(winSize=(31, 31), maxLevel=4, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 40, 0.01))
@@ -206,7 +206,7 @@ def stabilize(frames: list[Path], smooth: float, lock: bool) -> tuple[np.ndarray
 
 
 def pick(frames: list[Path], at: int, out: Path):
-    im = cv2.imread(str(frames[at]))
+    im = imread(frames[at])
     h, w = im.shape[:2]
     step = 50 if max(w, h) <= 1400 else 100
     for x in range(0, w, step):
@@ -215,7 +215,7 @@ def pick(frames: list[Path], at: int, out: Path):
     for y in range(0, h, step):
         cv2.line(im, (0, y), (w, y), (255, 255, 255) if y % (step * 2) == 0 else (128, 128, 128), 1)
         cv2.putText(im, str(y), (2, y - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 255), 1, cv2.LINE_AA)
-    cv2.imwrite(str(out), im)
+    imwrite(out, im)
     print(f"带坐标网格的第 {at + 1} 帧：{out}")
 
 
@@ -224,7 +224,7 @@ def pts_arg(vals: list[str]) -> np.ndarray:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="跟踪：点、平面、稳定（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mode", choices=["point", "planar", "stabilize", "pick"])
     ap.add_argument("dir", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--at", type=int, default=1, help="参考帧（帧号，从 1 起；点和角都在这一帧上给）")
@@ -277,4 +277,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

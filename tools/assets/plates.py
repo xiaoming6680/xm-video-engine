@@ -6,8 +6,8 @@
 
   python tools/assets/plates.py p_sky_night p_city_night
 """
+import argparse
 import json
-import sys
 from pathlib import Path
 
 import cv2
@@ -56,5 +56,7 @@ def city(name):
 
 
 if __name__ == "__main__":
-    for n in sys.argv[1:]:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="+", help="art/raw/ 里的文件名（不带 .png）：p_city_ 开头的按绿幕抠，其余按天空处理")
+    for n in ap.parse_args().names:
         (city if n.startswith("p_city") else sky)(n)

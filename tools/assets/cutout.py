@@ -9,6 +9,7 @@ Writes assets/cut/NAME.png and NAME.json ({w, h, footV, headV}).
 
   python tools/assets/cutout.py c_teto_back
 """
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -51,5 +52,7 @@ def run(name, margin=24):
 
 
 if __name__ == "__main__":
-    for n in sys.argv[1:]:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("names", nargs="+", help="art/raw/ 里的文件名（不带 .png）")
+    for n in ap.parse_args().names:
         run(n)

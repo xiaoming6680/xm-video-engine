@@ -30,7 +30,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from track import frame_paths, gray, load_meta  # noqa: E402
+from track import cli, frame_paths, gray, imwrite, load_meta  # noqa: E402
 
 # LK for the solve: smaller windows and fewer levels than tools/track.py's (big windows at the coarse levels average
 # surfaces at different depths, which moves a feature off its point)
@@ -499,7 +499,7 @@ def make_test(name: str):
     out.mkdir(parents=True, exist_ok=True)
     _, _, cams = T.truth(90)
     for i, (M, C) in enumerate(cams):
-        cv2.imwrite(str(out / f"{i + 1:05d}.png"), cv2.cvtColor(T.render(None, None, M, C), cv2.COLOR_GRAY2BGR))
+        imwrite(out / f"{i + 1:05d}.png", cv2.cvtColor(T.render(None, None, M, C), cv2.COLOR_GRAY2BGR))
     meta = {"fps": 30, "first": 1, "last": len(cams), "width": T.W, "height": T.H, "pattern": "#####.png", "duration": len(cams) / 30, "source": "camtrack --test"}
     (out / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     fov = float(np.degrees(2 * np.arctan((T.W / 2) / T.F_TRUE)))
@@ -507,7 +507,7 @@ def make_test(name: str):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="3D 摄像机反求（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", nargs="?", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--test", metavar="NAME", help="渲一段测试素材到 assets/footage/NAME/")
     ap.add_argument("--fov", type=float, help="水平视角（度）；不给就自己搜")
@@ -553,4 +553,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

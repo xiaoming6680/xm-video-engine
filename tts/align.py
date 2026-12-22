@@ -7,6 +7,7 @@
 标点不参与对齐；英文缩写（AI、AGI）按对齐器的切分原样保留。逐字时间可以写成引擎的 lyrics.json，
 字幕、砸字、画面动作就能对着话音卡点（做法见 docs/配音.md）。
 """
+import argparse
 import json
 import sys
 import types
@@ -17,6 +18,7 @@ sys.modules.setdefault("nagisa", types.ModuleType("nagisa"))  # 同 check.py
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     import torch
     from qwen_asr import Qwen3ForcedAligner
 

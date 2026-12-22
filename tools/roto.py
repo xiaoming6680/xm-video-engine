@@ -21,14 +21,14 @@
 结果写到 assets/footage/<名字>_<name>/（00001.png … + meta.json）。
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "qa")]
+from frames import begin_sequence, cli, finish_sequence, imread, imwrite  # noqa: E402
 from track import frame_paths, load_meta, pts_arg  # noqa: E402
 from retime import Flow, grid, warp  # noqa: E402
 
@@ -71,7 +71,7 @@ def sam_masks(paths: list[Path], at: int, pos: np.ndarray, neg: np.ndarray, box,
 
 
 def grabcut_masks(paths: list[Path], at: int, pos: np.ndarray, neg: np.ndarray, box) -> dict[int, np.ndarray]:
-    img0 = cv2.imread(str(paths[at]))
+    img0 = imread(paths[at])
     h, w = img0.shape[:2]
     if box is None:
         if not len(pos):
@@ -102,7 +102,7 @@ def grabcut_masks(paths: list[Path], at: int, pos: np.ndarray, neg: np.ndarray, 
         prev_m, prev_g = out[at], cv2.cvtColor(img0, cv2.COLOR_BGR2GRAY)
         i = at + step
         while 0 <= i < len(paths):
-            img = cv2.imread(str(paths[i]))
+            img = imread(paths[i])
             gr = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             # last frame's mask carried here along the flow (this frame's pixel x came from x + F(x) there)
             moved = warp(prev_m, g, flow(gr, prev_g)) > 0.5
@@ -125,7 +125,7 @@ def grabcut_masks(paths: list[Path], at: int, pos: np.ndarray, neg: np.ndarray, 
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Roto：逐帧抠主体（见文件开头）")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", help="footage.py 抽的帧目录（有 meta.json）")
     ap.add_argument("--name", required=True, help="输出名：写到 <帧目录>_<name>/")
     ap.add_argument("--at", type=int, default=1, help="在哪一帧上点 / 框（帧号，从 1 起）")
@@ -155,23 +155,22 @@ def main(argv=None):
         sys.exit("给 --points 或 --box")
     masks = sam_masks(paths, at, pos, neg, box, a.model) if a.method == "sam" else grabcut_masks(paths, at, pos, neg, box)
     out = d.parent / f"{d.name}_{a.name}"
-    out.mkdir(parents=True, exist_ok=True)
+    tmp = begin_sequence(out)
     cover = []
     for i, p in enumerate(paths):
         m = masks.get(i)
-        img = cv2.imread(str(p))
+        img = imread(p)
         if m is None:
             m = np.zeros(img.shape[:2], np.float32)
         if a.feather > 0:
             m = cv2.GaussianBlur(m.astype(np.float32), (0, 0), a.feather)
         al = np.clip(m * 255 + 0.5, 0, 255).astype(np.uint8)
         rgb = img if a.cutout else np.full_like(img, 255)
-        cv2.imwrite(str(out / f"{i + 1:05d}.png"), np.dstack([rgb, al]))
+        imwrite(tmp / f"{i + 1:05d}.png", np.dstack([rgb, al]))
         cover.append(float((al > 127).mean()))
-    m2 = {**meta, "first": 1, "last": len(paths), "pattern": "#####.png", "duration": len(paths) / meta["fps"], "source": f"roto of {d.name} ({a.method})"}
-    (out / "meta.json").write_text(json.dumps(m2, ensure_ascii=False, indent=1), encoding="utf-8")
+    finish_sequence(out, {**meta, "first": 1, "last": len(paths), "pattern": "#####.png", "duration": len(paths) / meta["fps"], "source": f"roto of {d.name} ({a.method})"})
     print(f"写好 {out}：{len(paths)} 帧；蒙版占画面 {min(cover):.1%}–{max(cover):.1%}")
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

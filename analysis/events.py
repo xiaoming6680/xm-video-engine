@@ -15,11 +15,16 @@ at the attack and the decay (with a crash class).
   python analysis/events.py          writes data/events.json and the onset lists in data/audio.json
   python analysis/events.py --bars   + prints a per-bar table (what plays on which 16th)
 """
+import argparse
 import json
 import math
-import sys
 from collections import Counter
 from pathlib import Path
+
+if __name__ == "__main__":   # 先认参数再加载下面这些重的库：--help 不用等，没装也看得到
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bars", action="store_true", help="写完再打印每小节的表：每个十六分格上有什么")
+    ARGS = ap.parse_args()
 
 import librosa
 import numpy as np
@@ -249,4 +254,4 @@ def main(report=False):
 
 
 if __name__ == "__main__":
-    main("--bars" in sys.argv)
+    main(ARGS.bars)

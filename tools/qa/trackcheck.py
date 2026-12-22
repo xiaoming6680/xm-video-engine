@@ -17,9 +17,12 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from frames import pyplot  # noqa: E402
+
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("track")
     ap.add_argument("-o", "--out", default="out/qa/track")
     ap.add_argument("--jump", type=float, default=0.06, help="一帧跳多远算瞬移（画面高度的比例）")
@@ -120,12 +123,7 @@ def main() -> None:
     (out / "report.md").write_text(rep, encoding="utf-8")
 
     try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
-        plt.rcParams["axes.unicode_minus"] = False
-        fig, axs = plt.subplots(4, 1, figsize=(14, 10), sharex=True)
+        fig, axs = pyplot().subplots(4, 1, figsize=(14, 10), sharex=True)
         for n in names:
             xs, ys, ss, _ = series[n]
             sp = np.concatenate([[np.nan], np.hypot(np.diff(xs), np.diff(ys)) * fps])

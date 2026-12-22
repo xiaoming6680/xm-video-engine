@@ -22,11 +22,13 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
+from frames import font  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 FONT_DIRS = [Path.cwd() / "app" / "public" / "fonts", ROOT / "app" / "public" / "fonts", Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts",
              Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts"]
 EXTS = (".ttf", ".otf", ".ttc")
-LABEL_FONTS = ["msyh.ttc", "NotoSansSC-500.ttf", "segoeui.ttf", "arial.ttf"]
 
 
 def hexrgb(h):
@@ -92,14 +94,6 @@ def missing(path, idx, text):
         return sorted({c for c in text if not c.isspace() and ord(c) not in cmap})
     except Exception:
         return []
-
-
-def label_font(px):
-    for n in LABEL_FONTS:
-        for d in FONT_DIRS:
-            if (d / n).exists():
-                return ImageFont.truetype(str(d / n), px)
-    return ImageFont.load_default()
 
 
 def draw_text(path, idx, inst, text, size, vertical, color):
@@ -190,7 +184,7 @@ def main():
         miss = missing(p, idx, text)
         tiles.append((i, p.name + (f"#{idx}" if idx else "") + (f"@{inst}" if inst else ""), im, len(miss)))
     cols = a.cols or (6 if a.vertical else 2)
-    big, small = label_font(34), label_font(18)
+    big, small = font(34), font(18)
     lab = lambda i, name, nmiss: name + (f"  缺 {nmiss} 字" if nmiss else "")
     cw = max(max(t[2].width for t in tiles) + 40, max(int(small.getlength(lab(*t[:2], t[3]))) + 28 * len(str(t[0])) + 50 for t in tiles))
     ch = max(t[2].height for t in tiles) + 70

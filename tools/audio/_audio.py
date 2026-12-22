@@ -19,7 +19,8 @@ import soundfile as sf
 from mgaudio import core, master as M, sfx as SFX
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # tools/：ffmpeg_path
-from ffmpeg_path import FFMPEG, FFPROBE  # noqa: E402
+import ffmpeg_path  # noqa: E402
+from ffmpeg_path import FFMPEG, rate, stream  # noqa: E402
 
 SR = core.SR
 AUDIO_EXT = {".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".aif", ".aiff", ".wma"}
@@ -160,23 +161,11 @@ def cue_items(cues: list[dict], start: float, maps: list[str], default: str | No
 
 # ---------------------------------------------------------------------------------------------- 音频读写
 def probe(path: str | Path) -> dict:
-    out = subprocess.run([FFPROBE, "-v", "error", "-show_entries",
-                          "stream=index,codec_type,duration,r_frame_rate,color_space,color_primaries,color_transfer"
-                          ":format=duration", "-of", "json", str(path)],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if out.returncode:
-        raise ValueError(f"ffprobe 读不了 {path}：{out.stderr.strip()[:200]}")
-    j = json.loads(out.stdout)
-    st = j.get("streams", [])
-    v = next((s for s in st if s["codec_type"] == "video"), None)
-    a = next((s for s in st if s["codec_type"] == "audio"), None)
-    dur = float((v or {}).get("duration") or j.get("format", {}).get("duration") or 0)
-    fps = None
-    if v and v.get("r_frame_rate", "0/0") != "0/0":
-        n, d = v["r_frame_rate"].split("/")
-        fps = float(n) / float(d) if float(d) else None
-    tags = (v.get("color_space"), v.get("color_primaries"), v.get("color_transfer")) if v else None
-    return {"video": v is not None, "audio": a is not None, "duration": dur, "fps": fps, "tags": tags}
+    info = ffmpeg_path.probe(path)
+    v, a = stream(info, "video"), stream(info, "audio")
+    dur = float((v or {}).get("duration") or info.get("format", {}).get("duration") or 0)
+    return {"video": v is not None, "audio": a is not None, "duration": dur, "fps": (rate(v["r_frame_rate"]) or None) if v else None,
+            "tags": (v.get("color_space"), v.get("color_primaries"), v.get("color_transfer")) if v else None}
 
 
 def _resample(x: np.ndarray, sr: int) -> np.ndarray:
