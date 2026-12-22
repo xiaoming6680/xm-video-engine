@@ -1,7 +1,7 @@
-// 序列帧（engine/plate.ts）的纯函数测试：帧号模板、时间 → 帧号、铺满方式和相机换算、相机 JSON：bun test tests/plate.test.ts
+// 序列帧（engine/plate.ts）的纯函数测试：帧号模板、时间 → 帧号、相邻帧混合、铺满方式和相机换算、相机 JSON、分灯光组的镜头：bun test tests/plate.test.ts
 import { expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { fitCamera, fitScale, frameUrl, parseCameras, plateFrame, plateIndex, plateNumber } from '../src/engine/plate';
+import { fitCamera, fitScale, frameUrl, gainRGB, mixCam, parseCameras, plateFrame, plateIndex, plateNumber, platePair, shotPlates, type ShotManifest } from '../src/engine/plate';
 
 const near = (a: number, b: number, eps = 1e-6) => expect(Math.abs(a - b)).toBeLessThan(eps);
 
@@ -102,4 +102,52 @@ test('parseCameras: tools/blender/render.py cam.json projects points where Blend
     near(v.x * 0.5 + 0.5, c.uv[0]!, 2e-5);
     near(0.5 - v.y * 0.5, c.uv[1]!, 2e-5);
   });
+});
+
+test('platePair: the two frames around a time and how much of the later one shows', () => {
+  const o = { fps: 24, first: 1, last: 48 };
+  // 24 fps in a 60 fps export: frames 0, 2.5, 5 … of the output land on a frame, the ones between mix
+  const at = (n: number) => { const { a, b, w } = platePair(n / 60, o); return [a, b, Math.round(w * 1000) / 1000]; };
+  expect([0, 1, 2, 3, 4, 5].map(at)).toEqual([[1, 2, 0], [1, 2, 0.4], [1, 2, 0.8], [2, 3, 0.2], [2, 3, 0.6], [3, 4, 0]]);
+  expect(platePair(2, { ...o, speed: 0.5 }).a).toBe(25); // half speed: half the frames
+  // the ends: held (nothing to mix with), looped (last mixes into first), or gone
+  expect(platePair(9, o)).toEqual({ a: 48, b: 48, w: 0 });
+  expect(platePair(47.5 / 24, { ...o, outside: 'loop' })).toMatchObject({ a: 48, b: 1 });
+  near(platePair(47.5 / 24, { ...o, outside: 'loop' }).w, 0.5);
+  expect(platePair(47.5 / 24, { ...o, outside: 'none' })).toEqual({ a: 48, b: null, w: 0 });
+  expect(platePair(-0.02, { ...o, outside: 'none' })).toMatchObject({ a: null, w: 0 });
+});
+
+test('mixCam: overlays follow the mixed picture', () => {
+  const h = Math.SQRT1_2;
+  const c = mixCam({ p: [0, 0, 0], q: [0, 0, 0, 1], fov: 40, near: 0.1, points: { a: [0, 0, 0], only: [1, 1, 1] } }, { p: [2, 4, 0], q: [0, h, 0, h], fov: 50, points: { a: [0, 2, 0] } }, 0.5);
+  expect(c.p).toEqual([1, 2, 0]);
+  expect(c.fov).toBe(45);
+  expect(c.near).toBe(0.1);
+  expect(c.points).toEqual({ a: [0, 1, 0], only: [1, 1, 1] });
+  const d = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(...c.q!)); // half of a 90° turn about Y
+  near(d.x, -h); near(d.z, -h);
+});
+
+test('gainRGB: a number, linear rgb, or a brightness and a CSS colour', () => {
+  expect(gainRGB(undefined)).toEqual([1, 1, 1]);
+  expect(gainRGB(0.5)).toEqual([0.5, 0.5, 0.5]);
+  expect(gainRGB([1, 0, 2])).toEqual([1, 0, 2]);
+  expect(gainRGB({ gain: 2 })).toEqual([2, 2, 2]);
+  const c = gainRGB({ gain: 2, color: '#ff8000' }); // sRGB 128 is 0.2159 in linear light
+  near(c[0], 2); near(c[1], 2 * 0.21586, 1e-4); near(c[2], 0);
+});
+
+test('shotPlates: a shot rendered in light groups, from its frames.json', () => {
+  const range = { first: 120, last: 239, count: 120, missing: [] };
+  const m: ShotManifest = { shot: 'hall', fps: 60, t0: 2, t1: 4, res: [1920, 1080], formats: {}, groups: { names: ['sun', 'lamps'], formats: { exr: range, png: range } } };
+  const p = shotPlates('/assets/blender/hall', m);
+  expect(Object.keys(p)).toEqual(['sun', 'lamps']);
+  expect(p.lamps).toMatchObject({ src: '/assets/blender/hall/lamps/####.exr', fps: 60, first: 120, last: 239, at: 2 }); // frame n at n / fps
+  expect([p.sun!.camera, p.lamps!.camera]).toEqual(['/assets/blender/hall/cam.json', undefined]);
+  expect(shotPlates('/x', m, { groups: ['lamps'], format: 'png', at: 0, blend: true }).lamps).toMatchObject({ src: '/x/lamps/####.png', at: 0, blend: true, camera: '/x/cam.json' });
+  expect(() => shotPlates('/x', m, { groups: ['lamp'] })).toThrow(/lamp.*sun, lamps/);
+  expect(() => shotPlates('/x', { ...m, groups: { names: ['sun'], formats: {} } })).toThrow(/no png frames/);
+  // a shot without groups: its whole pictures
+  expect(shotPlates('/x', { ...m, groups: undefined, formats: { png: range } }).whole).toMatchObject({ src: '/x/####.png', last: 239 });
 });

@@ -31,7 +31,7 @@
 | `kit/motes.ts` | 空气光点，运动时拉成速度线 | `?sky` |
 | `kit/npr.ts` | 3D 画成动画线稿（深度 / 法线断开处出线、平涂） | — |
 | `kit/paint.ts` | Kuwahara 油画滤镜，拉到指定色带 | — |
-| `kit/plate.ts` | Blender / AE 渲的序列帧当整个场景（`PlateScene`）；取帧、预取、相机 JSON 已挪进底座 `engine/plate.ts`，这里转发；Blender 端在 `tools/blender/` | `?plate`、`?plate=blender` |
+| `kit/plate.ts` | Blender / AE 渲的序列帧当整个场景（`PlateScene`）；取帧、预取、相机 JSON 已挪进底座 `engine/plate.ts`，这里转发；Blender 端在 `tools/blender/` | `?plate`、`?plate=blender`；分灯光组的镜头 `?relight` |
 
 ## 2D 和图形
 
