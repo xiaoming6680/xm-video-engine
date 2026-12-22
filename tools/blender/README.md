@@ -5,7 +5,7 @@ Blender 渲序列帧：可以直接成片（`tools/frames_to_video.py`），也�
 | 文件 | 做什么 |
 |---|---|
 | `render.py` | 驱动：镜头表（shots 模块）→ 每帧快门开、中、关打关键帧 → 按歌曲帧号出 EXR / PNG、`cam.json`、`frames.json`，断点续渲；`--still` 看图 |
-| `lib.py` | 渲染设置、材质、几何、灯光相机、缓动；`held_keys`（节点插槽按帧换值）、`drive_time`（节点插槽随时间走）、`smooth_range`（Map Range 平滑映射）、`studio_strips`（只给反射看的影棚灯带） |
+| `lib/` | 镜头表里用的函数，`import lib` 就全有：渲染设置、材质、几何、灯、环境光、相机、关键帧、缓动。每个文件管一样，目录在 `lib/__init__.py` 开头 |
 | `shots_example.py` | 示例镜头 `drop` |
 | `toon.py`、`shots_toon_example.py` | 漫画墨线和网点、粗字块，可选 |
 | `verify_frames.py` | 两组序列帧比对，抓连续渲染偶发的整段变黑（普通 Python） |
