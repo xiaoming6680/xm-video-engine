@@ -1,5 +1,5 @@
 // Entry: preview player (default) or export mode (?export=1, driven by scripts/render.ts; with &lazy=1 a scene loads when
-// a frame first needs it: stills). Edits reach a running page through src/hot.ts.
+// a frame first needs it: stills, and the resident page of render.ts serve). Edits reach a running page through src/hot.ts.
 import { Engine, SONG_DIR, type AdaptiveSampling } from './engine/engine';
 import { glyphReport, installGlyphCheck } from './engine/glyphcheck';
 import { FramePipe } from './engine/framepipe';

@@ -1,7 +1,7 @@
 // 渲染脚本共用的部分：时刻列表、文件名、命令行检查、收帧编 PNG。
 import { expect, test } from 'bun:test';
 import { inflateSync } from 'node:zlib';
-import { checkArgs, frameNames, parseTimes } from '../scripts/common';
+import { checkArgs, frameNames, parseSamples, parseTimes } from '../scripts/common';
 import { brief, encodePng } from '../scripts/frames';
 
 test('parseTimes：时刻和 起:止:步长 混着写，两头都算', () => {
@@ -21,12 +21,16 @@ test('frameNames：两位小数，和 Python 的 f"{t:07.2f}" 一样；取样太
 });
 
 test('checkArgs：写错的参数报错，不悄悄忽略', () => {
-  const run = (...a: string[]) => checkArgs(a, ['out', 'from'], ['fresh']);
+  const run = (...a: string[]) => checkArgs(a, ['from'], ['out'], ['fresh']);
   expect(run('12.5', '--out', 'x', '--fresh')).toEqual(['12.5']);
   expect(() => run('--time', '12')).toThrow('--time');
   expect(() => run('--out')).toThrow('--out');
   expect(() => run('--out', '--fresh')).toThrow('--out');
   expect(run('--from', '-1')).toEqual([]); // 负数是值，不是参数
+  expect(() => run('--from', 'abc')).toThrow('abc');
+  expect(parseSamples('12')).toBe(12);
+  expect(parseSamples('auto')).toEqual({ min: 4, max: 324, tol: 3 });
+  for (const bad of ['0', '-4', '1.5', 'x']) expect(() => parseSamples(bad)).toThrow();
 });
 
 test('encodePng：行序翻过来，去掉透明度，每个数都不变', () => {

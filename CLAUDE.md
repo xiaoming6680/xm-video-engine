@@ -21,7 +21,7 @@
 - 加能力和选项，不加强制步骤
 - 新东西先问：它是器官（分析、出片、版本、检查、声音、交付），还是一种画画的办法？器官进底座；画画的办法进可选零件或效果库（`app/src/library/`），默认不进新项目
 - 工具开头写清楚用途和用法；脚本读写当前目录，能留在引擎里原地跑
-- 验证：`python -m unittest tools/qa/test_qa.py`；改了 app：`cd app && bunx tsc --noEmit -p tsconfig.json`，再渲示例看图；动了 `library/kit/sfx*.ts`、`kit/edt.ts` 或 `library/vendor/shaders` 跑 `bun scripts/sfx-test.ts`
+- 验证：`python -m unittest tools/qa/test_qa.py`；改了 app：`cd app && bunx tsc --noEmit -p tsconfig.json`，再渲示例看图；动了 `library/kit/sfx*.ts`、`kit/edt.ts` 或 `library/vendor/shaders` 跑 `bun scripts/sfx-test.ts`；动了常驻预览、热更新或场景载入跑 `bun tests/serve.e2e.ts`
 - 已复制出去的项目不会自动更新
 
 只有编码上的坑留在这里：`render.ts` 默认自己起私有服务器；只停外层 shell 时渲染进程会自己收掉，旧版残留用 `bun scripts/kill-render.ts`；外部重新编码要保留 BT.709（`check_video.py` 会查）。

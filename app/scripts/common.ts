@@ -1,6 +1,6 @@
 // Shared by the render scripts: the project settings (src/config.ts), where ffmpeg is, and taking child processes down.
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 export * as config from '../src/config';
 
 export const APP = path.resolve(import.meta.dir, '..');
@@ -92,27 +92,34 @@ export function watchParents(pids: number[], stop: () => void) {
 // ---- 命令行
 /**
  * 检查命令行参数，返回不带 -- 的那些。写错的参数直接报错，不悄悄忽略（写成 --time 12 却一直在渲第 0 秒，比报错难查得多）。
- * valued：后面跟一个值的；flags：单独一个的。
+ * numbers：后面跟一个数的；words：后面跟别的值的；flags：单独一个的。
  */
-export function checkArgs(argv: readonly string[], valued: readonly string[], flags: readonly string[]): string[] {
+export function checkArgs(argv: readonly string[], numbers: readonly string[], words: readonly string[], flags: readonly string[]): string[] {
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (!a.startsWith('--')) { rest.push(a); continue; }
     const k = a.slice(2);
     if (flags.includes(k)) continue;
-    if (!valued.includes(k)) throw new Error(`不认识的参数 --${k}。能用的有：${[...valued, ...flags].map((x) => `--${x}`).join(' ')}`);
-    if (argv[i + 1] === undefined || argv[i + 1]!.startsWith('--')) throw new Error(`--${k} 后面要跟一个值`);
-    i++;
+    if (!numbers.includes(k) && !words.includes(k)) throw new Error(`不认识的参数 --${k}。能用的有：${[...numbers, ...words, ...flags].map((x) => `--${x}`).join(' ')}`);
+    const v = argv[++i];
+    if (v === undefined || v.startsWith('--')) throw new Error(`--${k} 后面要跟一个值`);
+    if (numbers.includes(k) && (v.trim() === '' || !Number.isFinite(+v))) throw new Error(`--${k} 后面要跟一个数，写的是「${v}」`);
   }
   return rest;
+}
+/** --samples：每帧平均几个子帧；'auto' 是逐帧自己定（Engine.render）。 */
+export function parseSamples(text: string, auto = { min: 4, max: 324, tol: 3 }): number | typeof auto {
+  if (text === 'auto') return auto;
+  if (!/^[1-9]\d*$/.test(text)) throw new Error(`--samples 后面写一个正整数，或 auto，写的是「${text}」`);
+  return +text;
 }
 /** 参数写错这类人能看懂的错：只打一行说明就退出（退出码 2），不打调用栈。 */
 export function orExit<T>(f: () => T): T {
   try { return f(); } catch (e) { console.error((e as Error).message); process.exit(2); }
 }
 
-// ---- 静帧：时刻怎么写、文件叫什么
+// ---- 静帧：时刻怎么写、文件叫什么、常驻预览在哪
 /**
  * 时刻列表：'12.5,13,14:15:0.1' → [12.5, 13, 14, 14.1, …, 15]。逗号隔开，每项是一个时刻，或 起:止:步长（两头都算，步长不写是 1 秒）。
  * 写错了就报错说清是哪一项。
@@ -134,4 +141,19 @@ export function frameNames(times: readonly number[]): string[] {
   const same = new Map<string, Set<number>>();
   for (const t of times) same.set(two(t), (same.get(two(t)) ?? new Set()).add(t));
   return times.map((t) => `f_${same.get(two(t))!.size > 1 ? t.toFixed(3).padStart(8, '0') : two(t).padStart(7, '0')}.png`);
+}
+
+/** 常驻预览（render.ts serve）开着的时候把自己写在这个文件里，shot.ts 靠它找过去。token 防别的网页乱发请求。 */
+export const SERVE_FILE = path.join(ROOT, 'out/.serve.json');
+export interface ServeInfo { pid: number; port: number; token: string; preview: string; page: Record<string, string>; started: string }
+/**
+ * 开着的常驻预览；没开就是 null。直接去问它，不查进程号：有的安全软件会让新进程第一次碰别的进程时卡三四秒，出图就快不起来了。
+ */
+export async function findServe(): Promise<ServeInfo | null> {
+  if (!existsSync(SERVE_FILE)) return null;
+  try {
+    const s = JSON.parse(readFileSync(SERVE_FILE, 'utf-8')) as ServeInfo;
+    const r = await fetch(`http://127.0.0.1:${s.port}/ping`, { headers: { 'x-token': s.token }, signal: AbortSignal.timeout(3000) });
+    return r.ok ? s : null;
+  } catch { return null; /* 文件是上次没收拾掉的，那边已经没人了 */ }
 }

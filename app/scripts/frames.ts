@@ -1,4 +1,4 @@
-// 从页面收帧、存成 PNG（render.ts stills）。
+// 从页面收帧、存成 PNG：render.ts stills 和常驻预览（serve.ts）共用。
 //
 // 页面把原始像素直接发到本机的一个端口（src/engine/framepipe.ts），这边用 Bun 自带的 libdeflate 编码，1080p 一张几十毫秒。让浏览器自己编、
 // 再转成文字传出来要四五百毫秒，反复看图时大半时间都花在那上面。
