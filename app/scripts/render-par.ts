@@ -9,9 +9,6 @@
 // an interrupted export resumes where it stopped.
 //   bun scripts/render-par.ts [--workers 4] [--chunk 8] [--from <VIDEO_START>] [--to <VIDEO_END>] [--out <config OUT>]
 //     [--vram-reserve 1.5]  GB of VRAM kept free (NVIDIA): a chunk waits for room before its browser starts
-//     [--quiet 105]  the song is silent before this song time (a lead-in before the music, e.g. the hook from 101.5)
-//     [--fadein 2.2] the song fades in over this long from --quiet (so the music does not come in abruptly)
-//     [--ding 102.4] a soft two-note chime at this song time (the message arriving; generated, not a sampled sound)
 //     [--gain -3]    audio gain in dB;  [--af <filters>] audio filters (default: src/config.ts AUDIO_FILTER)
 //     [--song <dir>] another song's files (<dir>/song.wav, audio.json …; passed on to render.ts too)
 //     [--no-lock]    don't queue for the GPU: by default the export waits while another render holds the render lock (scripts/common.ts)
@@ -22,10 +19,14 @@
 // goes. Leftovers of older runs (out/<name>.seg held): bun scripts/kill-render.ts.
 import path from 'node:path';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { config, findFfmpeg, killTree, lockRender, watchShells } from './common';
+import { checkArgs, config, findFfmpeg, killTree, lockRender, orExit, watchShells } from './common';
 
 const argv = process.argv.slice(2);
-const OWN = ['workers', 'chunk', 'from', 'to', 'out', 'fps', 'quiet', 'ding', 'fadein', 'gain', 'af', 'vram-reserve'];
+// this script's own options; the others go on to every chunk's render.ts
+const OWN = ['workers', 'chunk', 'from', 'to', 'fps', 'gain', 'vram-reserve'], OWN_WORDS = ['out', 'af'];
+const [extra] = orExit(() => checkArgs(argv, [...OWN, 'scale', 'min-samples', 'max-samples', 'tol', 'shutter', 'crf'], [...OWN_WORDS, 'song', 'only', 'query', 'samples', 'preset', 'x264', 'channel', 'angle', 'url'],
+  ['no-watch', 'no-lock', 'software', 'headed']));
+if (extra !== undefined) { console.error(`多出来一个「${extra}」：时间段写 --from、--to`); process.exit(2); }
 // the chunks' render.ts and the final ffmpeg: their trees die with this process however it ends
 const kids = new Set<number>();
 let cleaned = false, unlock = () => {};
@@ -48,7 +49,7 @@ const opt = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); retur
 const pass: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const k = argv[i]!.replace(/^--/, '');
-  if (OWN.includes(k)) { i++; continue; }
+  if (OWN.includes(k) || OWN_WORDS.includes(k)) { i++; continue; }
   if (k === 'no-watch') continue; // (the chunks always watch this process)
   pass.push(argv[i]!);
 }
@@ -145,26 +146,14 @@ if (failed) { console.log(`${failed} chunk(s) failed; rerun the same command to 
 // lossless concat of the chunks + the song's audio over the same span
 const list = path.join(segDir, 'list.txt');
 writeFileSync(list, chunks.map((c) => `file '${c.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n') + '\n');
-const quiet = +opt('quiet', '0')!, ding = opt('ding');
-const dur = (nEnd - n0) / FPS, Q = Math.max(quiet, n0 / FPS), lead = Q - n0 / FPS;
-const ffIn = ['-f', 'concat', '-safe', '0', '-i', list, '-ss', String(Q), '-t', String(dur - lead), '-i', SONG ? path.join(ROOT, SONG, 'song.wav') : path.join(ROOT, config.AUDIO)];
-const ms = Math.round(lead * 1000);
-const fadeIn = +opt('fadein', '0')!, gain = +opt('gain', '0')!; // (--gain -4.5: the release, true peak under -1 dBTP)
-// audio filters: --af, else src/config.ts AUDIO_FILTER (e.g. taming a hot master), else none
-const af = opt('af', config.AUDIO_FILTER ?? '')!;
-const master = af ? `${af},` : '';
-let graph = `[1:a]${master}${gain ? `volume=${gain}dB,` : ''}${fadeIn > 0 ? `afade=t=in:st=0:d=${fadeIn},` : ''}adelay=${ms}|${ms},apad[s]`, mixIn = '[s]', nMix = 1;
-if (ding) {
-  ffIn.push('-f', 'lavfi', '-i', 'sine=frequency=1318.5:duration=0.7', '-f', 'lavfi', '-i', 'sine=frequency=1975.5:duration=0.7');
-  const d = Math.round((+ding - n0 / FPS) * 1000);
-  graph += `;[2:a]aformat=channel_layouts=stereo,volume=0.9,afade=t=in:d=0.004,afade=t=out:st=0.03:d=0.6,adelay=${d}|${d}[d1]`;
-  graph += `;[3:a]aformat=channel_layouts=stereo,volume=0.6,afade=t=in:d=0.004,afade=t=out:st=0.03:d=0.55,adelay=${d + 110}|${d + 110}[d2]`;
-  mixIn += '[d1][d2]'; nMix = 3;
-}
-graph += `;${mixIn}amix=inputs=${nMix}:normalize=0,atrim=0:${dur.toFixed(4)}[a]`;
-const ff = Bun.spawn([findFfmpeg(), '-y', '-loglevel', 'error', ...ffIn, '-filter_complex', graph,
+const dur = ((nEnd - n0) / FPS).toFixed(4), gain = +opt('gain', '0')!; // (--gain -4.5: the release, true peak under -1 dBTP)
+// audio filters: --af, else src/config.ts AUDIO_FILTER (e.g. taming a hot master), else none; silence after the song's end
+const audio = [opt('af', config.AUDIO_FILTER ?? ''), gain && `volume=${gain}dB`, 'apad', `atrim=0:${dur}`].filter(Boolean).join(',');
+const ff = Bun.spawn([findFfmpeg(), '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list,
+  '-ss', String(n0 / FPS), '-t', dur, '-i', SONG ? path.join(ROOT, SONG, 'song.wav') : path.join(ROOT, config.AUDIO), '-filter_complex', `[1:a]${audio}[a]`,
   '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', out], { stdout: 'inherit', stderr: 'inherit' });
 kids.add(ff.pid);
 await ff.exited;
 kids.delete(ff.pid);
-console.log(ff.exitCode === 0 ? `wrote ${out} (${((performance.now() - t0) / 60000).toFixed(1)} min)` : `concat failed (exit ${ff.exitCode})`);
+if (ff.exitCode === 0) console.log(`wrote ${out} (${((performance.now() - t0) / 60000).toFixed(1)} min)`);
+else { console.error(`concat failed (exit ${ff.exitCode})`); process.exitCode = 1; }
