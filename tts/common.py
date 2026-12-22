@@ -5,6 +5,7 @@
 """
 import json
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path.cwd()  # 项目根目录：和其他工具一样读写当前目录（在引擎里原地跑也不会写进引擎）
@@ -16,18 +17,21 @@ OUT = ROOT / "tts" / "out"  # 生成的音频放在项目自己这里
 VOICES = OUT / "voices"
 TAKES = OUT / "takes"
 
-# ffmpeg 共享库版的 bin 目录：$FFMPEG_SHARED_DIR，否则下面这个常见位置
-_FFMPEG_DLL = [Path(p) for p in (os.environ.get("FFMPEG_SHARED_DIR"), "E:/ffmpeg-master-latest-win64-gpl-shared/bin") if p]
-
 
 def ffmpeg_dlls():
-    """torchcodec（VoxCPM 读参考音用）要 ffmpeg 的共享库版 DLL。torch 必须先加载：ffmpeg 目录里有同名 DLL，抢先加载会让 torch 段错误。"""
+    """torchcodec（VoxCPM 读参考音用）要 ffmpeg 的共享库版 DLL（找法见 tools/ffmpeg_path.py 的 shared_dir）。
+    torch 必须先加载：ffmpeg 目录里有同名 DLL，抢先加载会让 torch 段错误。"""
     import torch  # noqa: F401
 
-    for d in _FFMPEG_DLL:
-        if d.is_dir():
-            os.add_dll_directory(str(d))
-            os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
+    if os.name != "nt":
+        return
+    sys.path[:0] = [str(_local), str(_local.parent / "tools")]  # 只复制了 tts 模块时，ffmpeg_path.py 在 tts/ 里
+    from ffmpeg_path import shared_dir
+    d = shared_dir()
+    if not d:
+        raise SystemExit("找不到 ffmpeg 的共享库版（bin 里有 avcodec-*.dll 的那种）：下载 shared 版解压到某个盘的根目录，或把 FFMPEG_SHARED_DIR 设成它的 bin")
+    os.add_dll_directory(d)
+    os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
 
 
 def load_voxcpm():
