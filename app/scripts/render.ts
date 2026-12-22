@@ -35,6 +35,8 @@
 //   --query k=v (all modes): extra URL parameters for the app (e.g. style=wire for look tests).
 //   --channel msedge (all modes): drive installed Edge (default here: msedge; there is no Chrome on this machine).
 //   --angle vulkan (all modes): the browser's GL backend (default: vulkan on Windows, metal on macOS; see ANGLE below).
+//   --no-lock (video, beatcheck, animatic): don't queue for the GPU. By default only one of these renders runs at a time, across
+//            projects and Blender (the render lock, scripts/common.ts); the others wait and say who holds it.
 // Times are SONG seconds; the video is the song from VIDEO_START to VIDEO_END (src/config.ts).
 // ffmpeg: $FFMPEG, PATH, or the known installs (scripts/common.ts). Output is BT.709 and tagged as such.
 // (a server for --url must serve THIS app; without --url a private no-HMR server is started for the run).
@@ -44,7 +46,7 @@
 import { chromium, type Page } from 'playwright-core';
 import { mkdirSync as mkdirSync0, existsSync } from 'node:fs';
 import path from 'node:path';
-import { ancestors, checkArgs, config, findFfmpeg, findServe, frameNames, killTree, orExit, parseSamples, parseTimes, watchParents } from './common';
+import { checkArgs, config, findFfmpeg, findServe, frameNames, killTree, lockRender, orExit, parseSamples, parseTimes, watchParents, watchShells } from './common';
 import { brief, ContextLost, grabber } from './frames';
 import { serve } from './serve';
 import { TONE_LIMITS, toneIssues, type Tone } from '../src/engine/tone';
@@ -55,8 +57,9 @@ const argv = process.argv.slice(2);
 const MODES = ['stills', 'serve', 'sheet', 'perf', 'video', 'beatcheck', 'animatic', 'info', 'scan', 'cues', 'curves', 'track', 'tone', 'glyphs', 'gpu'];
 const mode = argv[0] ?? '';
 if (!MODES.includes(mode)) { console.error(`第一个参数写要做什么：${MODES.join('、')}（用法见文件开头）`); process.exit(2); }
-orExit(() => checkArgs(argv, ['from', 'to', 'n', 'cols', 'step', 'fps', 'scale', 'min-samples', 'max-samples', 'tol', 'shutter', 'crf', 'black', 'white', 'parent', 'idle', 'port'],
-  ['t', 'times', 'out', 'only', 'query', 'song', 'samples', 'preset', 'x264', 'af', 'channel', 'angle', 'url'], ['cuts', 'noaudio', 'headed', 'software', 'no-watch']));
+const [, extra] = orExit(() => checkArgs(argv, ['from', 'to', 'n', 'cols', 'step', 'fps', 'scale', 'min-samples', 'max-samples', 'tol', 'shutter', 'crf', 'black', 'white', 'parent', 'idle', 'port'],
+  ['t', 'times', 'out', 'only', 'query', 'song', 'samples', 'preset', 'x264', 'af', 'channel', 'angle', 'url'], ['cuts', 'noaudio', 'headed', 'software', 'no-watch', 'no-lock']));
+if (extra !== undefined) { console.error(`多出来一个「${extra}」：时刻写在 --t 后面，时间段写 --from、--to`); process.exit(2); }
 const opt = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
 const flag = (k: string) => argv.includes(`--${k}`);
 const APP = path.resolve(import.meta.dir, '..');
@@ -80,11 +83,12 @@ if (SONG && !existsSync(SONG_AUDIO)) throw new Error(`--song ${SONG}: ${SONG_AUD
 // the processes this run started (vite, ffmpeg): killed with their children however the run ends; the browser is
 // Playwright's (closed on exit), and an abort takes this process's whole tree down with it
 const kids = new Set<number>();
-let cleaned = false;
+let cleaned = false, unlock = () => {};
 function cleanup() {
   if (cleaned) return;
   cleaned = true;
   for (const pid of kids) killTree(pid);
+  unlock();
 }
 function abort(why: string, code = 1) {
   console.error(`\n${why}: stopping the render`);
@@ -97,7 +101,7 @@ process.on('SIGINT', () => abort('SIGINT', 130));
 process.on('SIGTERM', () => abort('SIGTERM', 143));
 const orphaned = () => abort('the process that started this render is gone');
 // (serve outlives the shell that started it: --idle or shot.ts --stop ends it)
-if (opt('parent')) watchParents([+opt('parent')!], orphaned); else if (!flag('no-watch') && mode !== 'serve') void ancestors().then((up) => watchParents(up, orphaned));
+if (opt('parent')) watchParents([+opt('parent')!], orphaned); else if (!flag('no-watch') && mode !== 'serve') watchShells(orphaned);
 
 async function reachable(url: string) {
   try { const r = await fetch(url, { signal: AbortSignal.timeout(1500) }); return r.ok; } catch { return false; }
@@ -317,6 +321,7 @@ if (mode === 'serve') {
   const on = await findServe();
   if (on) { console.log(`常驻预览已经开着：${on.preview}（出图用 bun scripts/shot.ts，关掉用 bun scripts/shot.ts --stop）`); process.exit(0); }
 }
+if (['video', 'beatcheck', 'animatic'].includes(mode) && !flag('no-lock')) unlock = await lockRender(`${path.basename(ROOT)} render.ts ${mode} ${opt('from', '')}–${opt('to', '')}`);
 const { url, stop } = await ensureServer(mode === 'serve');
 const { browser, page, logs } = await openPage(url);
 /** 载不起来的场景（用到才载的那几种方式要跑完才知道）。 */

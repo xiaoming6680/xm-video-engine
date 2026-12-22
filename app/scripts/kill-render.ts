@@ -47,7 +47,7 @@ for (const p of procs.filter(isRender)) {
 const roots: { p: Proc; why: string }[] = [];
 const taken = new Set<number>();
 for (const top of tops) {
-  const what = tree(top).some((q) => /render-par/.test(q.cmd)) ? 'render-par' : 'render.ts';
+  const what = tree(top).some((q) => /render-par/.test(q.cmd)) ? 'render-par' : /render\.ts"?\s+serve\b/.test(top.cmd) ? '常驻预览 render.ts serve' : 'render.ts';
   if (tree(top).some(mine)) roots.push({ p: top, why: what });
   else if (all) roots.push({ p: top, why: `${what}（不能确认属于本项目）` });
   else console.log(`跳过 ${top.pid} ${what}：别的项目的，或看不出属于哪个项目（确认是本项目的再加 --all）`);

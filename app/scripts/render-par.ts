@@ -14,6 +14,7 @@
 //     [--ding 102.4] a soft two-note chime at this song time (the message arriving; generated, not a sampled sound)
 //     [--gain -3]    audio gain in dB;  [--af <filters>] audio filters (default: src/config.ts AUDIO_FILTER)
 //     [--song <dir>] another song's files (<dir>/song.wav, audio.json …; passed on to render.ts too)
+//     [--no-lock]    don't queue for the GPU: by default the export waits while another render holds the render lock (scripts/common.ts)
 //                             [render.ts video options, passed on: --samples auto --max-samples 108 --shutter 0.2 --crf 16 …]
 // Times are song seconds (src/config.ts VIDEO_START / VIDEO_END). ffmpeg: see scripts/common.ts.
 // Stopping it (Ctrl+C, SIGTERM, or the shells it was started from going away — a task stop that ends only the outer
@@ -21,17 +22,18 @@
 // goes. Leftovers of older runs (out/<name>.seg held): bun scripts/kill-render.ts.
 import path from 'node:path';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { config, findFfmpeg, killTree, ancestors, watchParents } from './common';
+import { config, findFfmpeg, killTree, lockRender, watchShells } from './common';
 
 const argv = process.argv.slice(2);
 const OWN = ['workers', 'chunk', 'from', 'to', 'out', 'fps', 'quiet', 'ding', 'fadein', 'gain', 'af', 'vram-reserve'];
 // the chunks' render.ts and the final ffmpeg: their trees die with this process however it ends
 const kids = new Set<number>();
-let cleaned = false;
+let cleaned = false, unlock = () => {};
 function cleanup() {
   if (cleaned) return;
   cleaned = true;
   for (const pid of kids) killTree(pid);
+  unlock();
 }
 function abort(why: string, code = 1) {
   console.error(`\n${why}: stopping the export (rerun the same command to resume)`);
@@ -41,7 +43,7 @@ function abort(why: string, code = 1) {
 process.on('exit', cleanup);
 process.on('SIGINT', () => abort('SIGINT', 130));
 process.on('SIGTERM', () => abort('SIGTERM', 143));
-if (!argv.includes('--no-watch')) void ancestors().then((up) => watchParents(up, () => abort('the shell that started this export is gone')));
+if (!argv.includes('--no-watch')) watchShells(() => abort('the shell that started this export is gone'));
 const opt = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
 const pass: string[] = [];
 for (let i = 0; i < argv.length; i++) {
@@ -107,6 +109,8 @@ async function slot() {
   }
 }
 
+// one render on the GPU at a time: the chunks' render.ts see that this process holds the lock and borrow it
+if (todo.length && !argv.includes('--no-lock')) unlock = await lockRender(`${path.basename(ROOT)} render-par ${path.basename(out)}`);
 const t0 = performance.now();
 let next = 0, finished = chunks.length - todo.length, failed = 0;
 async function run(c: (typeof chunks)[number], attempt = 1): Promise<void> {
@@ -135,6 +139,7 @@ async function run(c: (typeof chunks)[number], attempt = 1): Promise<void> {
   }
 }
 await Promise.all(Array.from({ length: Math.min(workers, todo.length) }, async () => { while (next < todo.length) await run(todo[next++]!); }));
+unlock();
 if (failed) { console.log(`${failed} chunk(s) failed; rerun the same command to resume`); process.exit(1); }
 
 // lossless concat of the chunks + the song's audio over the same span
