@@ -30,16 +30,16 @@ class RetimeTest(unittest.TestCase):
         big = texture(7, W + 400, H + 100)
         frames = [cv2.cvtColor(shot(big, 50 + 8 * i), cv2.COLOR_GRAY2BGR) for i in range(10)]
         with tempfile.TemporaryDirectory() as td:
-            d = Path(td) / "src"
-            d.mkdir()
+            d = Path(td) / "素材!" / "src"
+            d.mkdir(parents=True)
             write_seq(d, frames)
-            retime.main([str(d), "--speed", "0.25", "--name", "slow"])
-            out = Path(td) / "slow"
+            retime.main([str(d), "--speed", "0.25", "--name", "慢放"])
+            out = d.parent / "慢放"
             meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["last"], 37)   # 9 source intervals × 4 + 1
             worst = 99.0
             for j in (1, 2, 3, 6, 18, 30):
-                got = cv2.imread(str(out / f"{j + 1:05d}.png"), cv2.IMREAD_GRAYSCALE)
+                got = retime.imread(out / f"{j + 1:05d}.png", cv2.IMREAD_GRAYSCALE)
                 truth = shot(big, 50 + 8 * j / 4)
                 # compare away from the borders (the edges have nothing to pull from)
                 worst = min(worst, psnr(got[20:-20, 20:-20], truth[20:-20, 20:-20]))
