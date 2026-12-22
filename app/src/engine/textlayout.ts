@@ -58,6 +58,8 @@ export interface TLayout {
   glyphs: TGlyph[];
   lines: TLine[];
   count: Record<TextUnit, number>;
+  /** 大写字母和汉字从基线往上有多高（px）。 */
+  cap: number;
   top: number;
   bottom: number;
   left: number;
@@ -216,7 +218,7 @@ function rows(text: string, st: FullStyle, raw: Raw): TLayout {
   let left = Infinity, right = -Infinity;
   for (const l of lines) if (l.width > 0) { left = Math.min(left, l.x); right = Math.max(right, l.x + l.width); }
   if (left > right) left = right = 0;
-  return { text, style: st, glyphs, lines, count, top, bottom, left, right, width: right - left, height: bottom - top };
+  return { text, style: st, glyphs, lines, count, cap: capTop, top, bottom, left, right, width: right - left, height: bottom - top };
 }
 
 /**
@@ -254,5 +256,5 @@ function columns(text: string, st: FullStyle, raw: Raw): TLayout {
   for (const g of glyphs) g.x += dx;
   for (const l of lines) l.x += dx;
   const left = -(n - 1) * lh + dx - st.size / 2, right = dx + st.size / 2;
-  return { text, style: st, glyphs, lines, count, top, bottom, left, right, width: right - left, height: bottom - top };
+  return { text, style: st, glyphs, lines, count, cap: capTop, top, bottom, left, right, width: right - left, height: bottom - top };
 }

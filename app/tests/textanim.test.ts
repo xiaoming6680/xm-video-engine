@@ -224,6 +224,9 @@ test('group / anchor：整块放大时，不动点上的东西不动', () => {
     const [a, bb, cc, d, e, f] = stateMatrix(s);
     near(a * X + cc * Y + e, X, 1e-2); near(bb * X + d * Y + f, Y, 1e-2);
   }
+  // 竖排、字距撑开以后，每个字还是绕自己的脚
+  const col = new TextBlock('余波仍', { family: 'NotoSerifSC-400', size: 100, vertical: true });
+  for (const s of col.states(0, [{ tracking: 40 }, { anchor: [0.5, 0], scale: [1, 2] }])) { const m = stateMatrix(s); near(m[3] * s.y + m[5], s.y, 1e-3); near(m[0] * s.x + m[4], s.x, 1e-3); }
   // 逐字：只拉长、脚不离地
   for (const s of b.states(0, [{ anchor: [0.5, 0], scale: (g) => [1, 1 + g.char] }])) { const m = stateMatrix(s); near(m[3] * 0 + m[5], 0, 1e-3); near(m[3], 1 + s.g.char, 1e-6); }
 });
@@ -239,4 +242,12 @@ test('box：第几个字到第几个字的外框', () => {
   near(r.x, L.glyphs[4]!.x - 10, 1e-6); near(r.x + r.w, L.glyphs[6]!.x + L.glyphs[6]!.w + 10, 1e-6);
   near(r.y + r.h, L.glyphs[4]!.y + 10, 1e-6);
   expect(b.box(3, 4)).toEqual({ x: 0, y: 0, w: 0, h: 0 });
+  // 竖排：框住第二个字的那一格，字顶到基线
+  const v = word('余波仍', { family: 'NotoSerifSC-400', vertical: true }), q = v.box(1, 2), g = v.layout.glyphs[1]!;
+  near(q.y + q.h, g.y, 1e-6); expect(q.h).toBeGreaterThan(70); expect(q.h).toBeLessThan(100); near(q.w, 100, 1e-6);
+});
+
+test('空字、只有空格、末尾换行都不出错', () => {
+  for (const s of ['', '   ', 'a\n', '\n\nb', '👨‍👩‍👧 ok']) { const b = word(s, { fonts: mix('3wg'), width: 300 }), S = b.states(0.1, [{ select: settle({ t0: 0 }), charOffset: 2, position: [1, 1], tracking: 5 }]); expect(S.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))).toBe(true); }
+  expect(word('👨‍👩‍👧').layout.count.char).toBe(1);
 });

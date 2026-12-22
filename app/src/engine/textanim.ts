@@ -386,19 +386,20 @@ function pivots(L: TLayout, S: Work, shift: Float32Array, shown: Shown[], grp: G
  * 有自己不动点的动画器：绕 p 做变换 M，等于绕这个字平常的中心 p0 做 M、再挪 (I − M)(p − p0)。把这段位移加进 dx、dy。
  */
 function applyPins(L: TLayout, S: Work, shift: Float32Array, shown: Shown[], base: [number, number][]) {
+  const vert = L.style.vertical, left = (g: TGlyph) => g.x + (vert ? 0 : shift[g.i]!), foot = (g: TGlyph) => g.y + (vert ? shift[g.i]! : 0);
   for (const { a, t, k, m } of S.pins) {
     const grp = a.group ?? S.paint.group ?? 'char', own = pivots(L, S, shift, shown, grp), ends = new Map<number, [number, number]>();
     const id = (g: TGlyph) => (grp === 'char' ? g.i : grp === 'word' ? g.word : grp === 'line' ? g.lineUnit : 0);
     if (a.anchor) for (const g of L.glyphs) {
       if (g.space) continue;
-      const x0 = g.x + shift[g.i]!, x1 = x0 + shown[g.i]!.w, e = ends.get(id(g));
+      const x0 = left(g), x1 = x0 + shown[g.i]!.w, e = ends.get(id(g));
       if (e) { e[0] = Math.min(e[0], x0); e[1] = Math.max(e[1], x1); } else ends.set(id(g), [x0, x1]);
     }
     for (const g of L.glyphs) {
       const i = g.i, [sx, sy, rot] = m[i]!;
       if (g.space || k[i] === 0 || (sx === 1 && sy === 1 && !rot)) continue;
       let [px, py] = own[i]!;
-      if (a.anchor) { const [u, h] = at(a.anchor, g, L, t, [0.5, L.style.pivot] as const), e = ends.get(id(g))!; px = lerp(e[0], e[1], u); py = g.y - h * L.style.size; }
+      if (a.anchor) { const [u, h] = at(a.anchor, g, L, t, [0.5, L.style.pivot] as const), e = ends.get(id(g))!; px = lerp(e[0], e[1], u); py = foot(g) - h * L.style.size; }
       const vx = px - base[i]![0], vy = py - base[i]![1], cs = Math.cos(rot), sn = Math.sin(rot);
       S.dx[i] += vx - (cs * sx * vx - sn * sy * vy);
       S.dy[i] += vy - (sn * sx * vx + cs * sy * vy);
@@ -444,7 +445,7 @@ export class TextBlock {
     const G = this.layout.glyphs.slice(from, to).filter((g) => !g.space);
     if (!G.length) return { x: 0, y: 0, w: 0, h: 0 };
     const x0 = Math.min(...G.map((g) => g.x)), x1 = Math.max(...G.map((g) => g.x + g.w)), y1 = Math.max(...G.map((g) => g.y));
-    const y0 = Math.min(...G.map((g) => g.y)) - (this.layout.lines[0]!.y - this.layout.top);
+    const y0 = Math.min(...G.map((g) => g.y)) - this.layout.cap;
     return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
   }
 
