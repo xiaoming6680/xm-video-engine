@@ -1,13 +1,13 @@
 // Shared by the render scripts: the project settings (src/config.ts), where ffmpeg is, taking child processes down, the render lock
 // (one render on the GPU at a time), command line checks, and where the resident preview is.
 import path from 'node:path';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 export * as config from '../src/config';
 
 export const APP = path.resolve(import.meta.dir, '..');
 export const ROOT = path.resolve(APP, '..');
 
-/** ffmpeg: $FFMPEG, then PATH, then the known installs on this machine (winget's Gyan build, E:\ffmpeg…). */
+/** ffmpeg：环境变量 FFMPEG → PATH → winget 装的 → 各盘根目录下解压的 ffmpeg*。和 tools/ffmpeg_path.py 同一套找法。 */
 export function findFfmpeg(): string {
   if (process.env.FFMPEG) return process.env.FFMPEG;
   const onPath = Bun.which('ffmpeg');
@@ -16,7 +16,15 @@ export function findFfmpeg(): string {
   if (process.env.LOCALAPPDATA && existsSync(winget)) {
     for (const f of new Bun.Glob('Gyan.FFmpeg*/**/bin/ffmpeg.exe').scanSync({ cwd: winget, onlyFiles: true })) return path.join(winget, f);
   }
-  for (const f of ['E:/ffmpeg-master-latest-win64-gpl-shared/bin/ffmpeg.exe']) if (existsSync(f)) return f;
+  if (process.platform === 'win32') {
+    for (const drive of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+      if (!existsSync(`${drive}:/`)) continue;
+      let names: string[] = [];
+      try { names = readdirSync(`${drive}:/`); } catch { continue; } // 没插盘的光驱、没权限的盘：跳过
+      const hit = names.filter((d) => d.startsWith('ffmpeg')).map((d) => `${drive}:/${d}/bin/ffmpeg.exe`).find((f) => existsSync(f));
+      if (hit) return hit;
+    }
+  }
   return 'ffmpeg';
 }
 
@@ -257,7 +265,7 @@ export function parseTimes(text: string): number[] {
   if (!out.length) throw new Error('没有时刻：写成 12.5,13 或 14:15:0.1');
   return out;
 }
-/** 两位小数，和 Python 的 f'{t:.2f}' 一样（正好在中间的取偶数：0.125 → 0.12）：tools/refmatch.py 按这个名字找图。 */
+/** 两位小数，和 Python 的 f'{t:.2f}' 一样（正好在中间的取偶数：0.125 → 0.12）：tools/ref.py 按这个名字找图。 */
 const two = (t: number) => (Number.isInteger(t * 8) && !Number.isInteger(t * 4) ? Math.round(t * 50) / 50 : t).toFixed(2);
 /** 一批静帧的文件名：f_0012.50.png；取样太密、两位小数会撞名的几张写到三位。 */
 export function frameNames(times: readonly number[]): string[] {

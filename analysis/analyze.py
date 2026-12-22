@@ -498,17 +498,7 @@ def main(bars=False):
             print(f"{r['bar']:4d} {r['t']:6.2f} " + " ".join(f"{r[n]:5.1f}" for n in ("rms", "low", "drums", "bass", "other", "vocals")) + f"  {cd:5.3f}")
         return
 
-    # tempo map (analysis/tempo_map.py): 128 BPM, then two ramps to 174 BPM for the final drop
     tempo = np.full(len(beats), bpm)
-    tm_path = ROOT / "analysis" / "work" / "tempo_map.json"
-    tm_model = None
-    if tm_path.exists():
-        tm = json.loads(tm_path.read_text(encoding="utf-8"))
-        tm_model = tm["model"]
-        assert abs(tm_model["P0"] - P) < 2e-5 and abs(tm_model["off"] - off) < 2e-3, \
-            "tempo_map.json was fitted on another constant grid; rerun analysis/tempo_map.py"
-        beats, tempo = np.array(tm["beats"]), np.array(tm["bpm"])
-        print("tempo map: %d beats, ramp %.2f-%.2f s, final %.2f BPM" % (len(beats), tm_model["tA"], tm_model["tB"], tm_model["T2"]))
     # beats[] starts on the first downbeat (the engine's timeOfBar(k) = timeOfBeat(4k))
     beats, tempo = beats[phase:], tempo[phase:]
     phase = 0
@@ -547,7 +537,6 @@ def main(bars=False):
         time_signature=4,
         beats=[round(float(t), 4) for t in beats],
         tempo=[round(float(x), 3) for x in tempo],
-        tempo_model=tm_model,
         downbeats=[round(float(t), 4) for t in downbeats],
         sections=sections,
         fps=FPS,
