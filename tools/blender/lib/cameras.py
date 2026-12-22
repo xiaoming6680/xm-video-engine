@@ -48,6 +48,12 @@ def vfov(lens, sensor=36.0, res=(1920, 1080)):
     return math.degrees(2 * math.atan(math.tan(hf / 2) * res[1] / res[0]))
 
 
+def fstop_for(blur, lens, focus, dist, sensor=36.0):
+    """要让离镜头 dist 米的东西虚成一个直径是画面宽 blur 倍的圆（0.02 = 2%），光圈给多少。lens 焦距（毫米），focus 对焦距离（米）。"""
+    f = lens / 1000
+    return f * f * abs(dist - focus) / (dist * (focus - f)) / (blur * sensor / 1000)
+
+
 def project(eye, target, lens, p, roll=0.0, sensor=36.0, res=(1920, 1080)):
     """世界点 p 在画面上的位置（0..1，左上为原点）和深度；镜头后面返回 None。"""
     q = cam_quat(eye, target, roll)

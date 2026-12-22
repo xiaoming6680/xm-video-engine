@@ -19,6 +19,7 @@ import numpy as np
 
 TOOLS = Path(__file__).resolve().parent
 sys.path[:0] = [str(TOOLS), str(TOOLS / "blender")]
+import cam_project  # noqa: E402
 import gpu_lock  # noqa: E402
 import lib  # noqa: E402
 from lib import plan  # noqa: E402
@@ -132,6 +133,7 @@ class Ease(unittest.TestCase):
 SHOTS = '''
 import math
 import lib
+from mathutils import Vector
 
 LOW = dict(samples=16, threshold=0.0, min_samples=0, denoise=False)
 
@@ -176,8 +178,45 @@ def near(S, t):
     return {'cam': dict(eye=(0, -6, 0), target=(0, 0, 0), lens=50, fstop=0.2, focus=2.0)}
 
 
+def dot(S):
+    """离镜头 6 米的一个小亮点，对焦在 2 米。"""
+    lib.instance('dot', lib.sphere_mesh('dot', 0.06, 16, 8, lib.emission_mat('e', '#FFFFFF', 100.0)))
+    S['cam'].data.dof.aperture_blades = 0  # 圆光圈（默认七片，虚化是七边形，面积小一成多）
+
+
+def soft(S, t):
+    return {'cam': dict(eye=(0, -6, 0), target=(0, 0, 0), lens=50, fstop=lib.fstop_for(0.25, 50, 2.0, 6.0), focus=2.0)}
+
+
 def slide(S, t):
     return {**front(S, t), 'objs': {'b': {'loc': ((t - 0.05) * 24, 0, 0)}}}
+
+
+EYE = (0, -6, 0)
+
+
+def lamp_at(S, p, d):
+    """小灯放在 p 点反弹出去的方向 d 上。"""
+    lib.area('lamp', p + d * 6, p, 0.3, 400)
+    S['spot'] = tuple(p)
+    return S
+
+
+def shiny_ball(S):
+    n = Vector((-0.35, -0.8, 0.45)).normalized()
+    lib.instance('ball', lib.sphere_mesh('ball', 1.0, 96, 48, lib.chrome(rough=0.12)))
+    return lamp_at(S, n, lib.mirror_dir(EYE, n, n))
+
+
+def shiny_tube(S):
+    axis = Vector((0.25, 0.1, 1.0))
+    lib.cyl('tube', 0.4, 3.0, mat=lib.chrome(rough=0.12), rot=axis.to_track_quat('Z', 'Y').to_euler())
+    n, d = lib.tube_dirs(EYE, (0, 0, 0), axis)[3]
+    return lamp_at(S, n * 0.4, d)
+
+
+def look(S, t):
+    return {**front(S, t), 'points': {'spot': S['spot']}}
 
 
 def follow(S, t):
@@ -198,6 +237,9 @@ SHOTS = {
     'slide': shot(ball, slide, linear=True, transparent=True),
     'deep': shot(slab, near),
     'follow': shot(slab, follow),
+    'bokeh': shot(dot, soft, linear=True, samples=1024),
+    'ball': shot(shiny_ball, look, linear=True, samples=64),
+    'tube': shot(shiny_tube, look, linear=True, samples=64),
     **{'pane_' + k: shot(pane, front, transparent=True, glass=True, linear=k == 'linear', samples=64) for k in ('linear', 'khronos')},
     **{'edge_' + v.split()[0]: shot(slab, front, view=v, transparent=True, samples=64) for v in ('Khronos PBR Neutral', 'AgX', 'Filmic', 'Standard')},
 }
@@ -321,6 +363,23 @@ class Render(unittest.TestCase):
         self.assertEqual((sharp[0, 0, 3], sharp[27, 48, 3]), (0.0, 1.0))
         half = lambda i: ((i[..., 3] > 0.05) & (i[..., 3] < 0.95)).sum()  # noqa: E731  半透明的像素：虚边越宽越多
         self.assertGreater(half(soft), 5 * half(sharp))
+
+    def test_fstop_gives_the_blur_asked_for(self):
+        """fstop_for(0.25, …)：失焦的亮点虚成画面宽四分之一（24 像素）的圆。"""
+        self.render("bokeh", "--shutter", "0", "--to", "0")
+        im = self.read(self.seq("bokeh") / "0000.exr")[0][..., :3].mean(2)
+        disc = im > 0.5 * im[25:29, 46:50].mean()
+        self.assertAlmostEqual(2 * np.sqrt(disc.sum() / np.pi), 24, delta=1.5)
+
+    def test_lamps_land_where_the_highlight_should_be(self):
+        """灯按 mirror_dir、tube_dirs 放：球上、管子上最亮的地方就是当初指定的那一点。"""
+        for name in ("ball", "tube"):
+            self.render(name, "--to", "0")
+            im = self.read(self.seq(name) / "0000.exr")[0][..., :3].mean(2)
+            cam = next(r for r in json.loads((self.seq(name) / "cam.json").read_text(encoding="utf-8"))["frames"] if r["f"] == 0)
+            x, y, _ = cam_project.project(cam, [96, 54], cam["points"]["spot"])
+            j, i = np.unravel_index(im.argmax(), im.shape)
+            self.assertLess(np.hypot(i + 0.5 - x, j + 0.5 - y), 1.5, name)
 
     def test_camera_from_a_file(self):
         """camfit.py 写的机位原样变成镜头的机位：每帧的位置、朝向、焦距和文件里的一样。"""

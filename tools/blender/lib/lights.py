@@ -1,7 +1,8 @@
-# 灯：面光、点光、聚光，只给反射看的卡片，可控落影。
+# 灯：面光、点光、聚光，只给反射看的卡片，可控落影；高光映的是哪个方向（反过来就是灯该放哪）。
 import math
 
 import bpy
+from mathutils import Quaternion, Vector
 
 from .cameras import look_at
 from .color import hexlin
@@ -45,6 +46,23 @@ def spot(name, loc, target, energy, color='#FFFFFF', angle=60, blend=0.4, radius
     ob.location = loc
     look_at(ob, target)
     return ob
+
+
+def mirror_dir(eye, p, normal):
+    """从 eye 看过去，p 点的高光映的是哪个方向（单位向量）：视线碰到表面、绕法线反弹出去的方向，那边有什么就映出什么。
+    要让这里亮：area(名字, Vector(p) + mirror_dir(eye, p, n) * 距离, p, 大小, 能量)；要让它暗：那个方向留黑，或放一块黑旗（card）。"""
+    v, n = (Vector(p) - Vector(eye)).normalized(), Vector(normal).normalized()
+    return v - 2 * v.dot(n) * n
+
+
+def tube_dirs(eye, p, axis, count=13):
+    """圆柱（管子、瓶子、针筒）上的长条高光映的方向。p 是轴上的一点，axis 是轴的方向。圆柱的法线绕轴一圈，映到的方向落在一个圆锥上：
+    和轴的夹角等于视线和轴的夹角。返回朝镜头这半圈的 [(法线, 方向), …]，从一侧边缘到另一侧：灯放在第几个方向上，高光条就出现在管子的那个位置；
+    一块横跨这个圆锥的长条灯，整支管子会亮一条。"""
+    v, a = (Vector(p) - Vector(eye)).normalized(), Vector(axis).normalized()
+    front = -(v - v.dot(a) * a).normalized()  # 正对镜头的那条法线
+    ns = [Quaternion(a, math.pi * (k + 1) / (count + 1) - math.pi / 2) @ front for k in range(count)]
+    return [(n, v - 2 * v.dot(n) * n) for n in ns]
 
 
 def only_glossy(ob):
