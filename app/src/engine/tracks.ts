@@ -8,8 +8,8 @@
 // - tracks.json 里有这个名字，就用 json 里的关键帧，代码里的只是默认值；编辑器里「恢复代码里的」会删掉 json 里那条
 // - 传什么时间都行（f.t、f.lt、自己算的），编辑器按这一帧的歌曲秒和传进来的时间之差，把关键帧画在整片的时间上
 // - 只做标量；位置拆成 x、y 两条（AE 的「单独尺寸」）。时间线条目的 remap（时间重映射）也是一条可拖的轨道
-// - Agent 也可以直接改 tracks.json（格式就是 kf 的关键帧数组），改完刷新预览
-// - 输出只取决于 t：tracks.json 在启动时读一次，导出和预览读的是同一份
+// - Agent 也可以直接改 tracks.json（格式就是 kf 的关键帧数组），开着的预览自己会换上
+// - 输出只取决于 t：导出和预览读的是同一份，导出只在启动时读一次
 import { kf, type Key } from './anim';
 
 export type Keys = Key<number>[];
@@ -33,15 +33,25 @@ export const trackScope = { id: '', t: 0 };
 
 const registry = new Map<string, TrackInfo>();
 let overrides: Record<string, Keys> = {};
+/** 这个页面最近一次存出去的内容。 */
+let saved = '';
 
-/** 读 tracks.json（boot 时调一次）。没有这个文件就全用代码里的。 */
+/** 读 tracks.json（启动时、文件改了时）。没有这个文件就全用代码里的。 */
 export async function loadTracks(): Promise<void> {
   try {
     const r = await fetch('/__tracks', { cache: 'no-store' });
     if (!r.ok) return;
-    const j = await r.json();
+    const text = await r.text();
+    if (text === saved) return; // 自己刚存的又传回来了：这中间人可能又拖了一下，别拿旧的盖掉
+    const j = JSON.parse(text);
     overrides = (j && typeof j === 'object' && j.tracks) || {};
   } catch { /* 静态构建或没开 dev 服务器：用代码里的 */ }
+}
+/** 写回 tracks.json（曲线编辑器用）；写不进去就报错。 */
+export async function saveTracks(): Promise<void> {
+  saved = tracksJSON();
+  const r = await fetch('/__tracks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: saved });
+  if (!r.ok) throw new Error(await r.text());
 }
 
 /** 可编辑的标量关键帧：用法同 kf(t, keys)，名字用来在编辑器和 tracks.json 里认它。 */
@@ -67,8 +77,8 @@ export function setKeys(id: string, keys: Keys | undefined) {
   if (keys) overrides[id] = keys.map((k) => [k[0], k[1], k[2]] as Key<number>).sort((a, b) => a[0] - b[0]);
   else delete overrides[id];
 }
-/** 整份 json（编辑器保存时写回 app/src/tracks.json）。 */
-export function tracksJSON(): string {
+/** 整份 json。 */
+function tracksJSON(): string {
   const tracks: Record<string, Keys> = {};
   for (const id of Object.keys(overrides).sort()) tracks[id] = overrides[id]!;
   return JSON.stringify({ version: 1, tracks }, null, 1) + '\n';
