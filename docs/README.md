@@ -98,6 +98,7 @@
 | 序列帧加音频成片，帧数精确；可接片头卡片 | `tools/frames_to_video.py` |
 | 抖音版 | `tools/douyin_mux.py` |
 | 封面：从静帧裁横竖两张、排标题 | `tools/cover_title.py`，或按这支片自己设计 |
+| 几个渲染共用一张显卡：排队，一次只跑一个 | `tools/gpu_lock.py run --who 说明 -- 命令…`（约定在文件开头） |
 
 ### 检查
 
