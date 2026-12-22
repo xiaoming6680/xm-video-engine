@@ -4,7 +4,8 @@
 //   bun scripts/shot.ts 12:13:0.1,20 --out ../out/shot     起:止:步长 可以和单个时刻混着写，一次要多少张都行
 //     --samples N   每帧平均几个子帧（默认 1，没有运动模糊；auto 同导出）      --shutter 0.5
 //     --fresh       先整页重新载入：换了素材、歌的数据、字体以后用（改场景、时间线、调色、引擎代码不用，出图前会自己换上）
-//     --scale N、--only 条目、--query k=v、--song 目录         同 render.ts；和服务开的时候不一样，就退回 stills
+//     --scale N、--only 条目、--query k=v、--song 目录         同 render.ts。要和服务开的时候写得一样才用它，差一个（包括一边写了一边没写）就退回
+//                   stills：别的工具也调这个命令，不能因为开着的预览关了调色、换了候选场景，就悄悄拿到另一种图
 //   bun scripts/shot.ts --status                            服务开着没有、开的是哪一页
 //   bun scripts/shot.ts --stop                              关掉服务
 // 单张出错不影响别的：场景出错的那张照样存下来（出错的场景是暗红底），最后列出哪一刻、哪个条目、什么错，退出码 1。
@@ -65,9 +66,10 @@ if (flag('status') || flag('stop')) {
 }
 
 const times = orExit(() => parseTimes(list ?? '')), samples = orExit(() => parseSamples(opt('samples') ?? '1')), out = path.resolve(opt('out') ?? path.join(ROOT, 'out/shot'));
-const other = s && PAGE.find((k) => opt(k) !== undefined && opt(k) !== s.page[k]);
+const same = (k: string, a?: string, b?: string) => (k === 'scale' ? +(a ?? 1) === +(b ?? 1) : a === b);
+const other = s && PAGE.find((k) => !same(k, opt(k), s.page[k]));
 if (s && !other) process.exit(await shoot(s, times, out) ? 1 : 0);
-console.log(other ? `常驻预览开的 --${other} 不一样（${s!.page[other] ?? '没有写'}），这次改用 stills` : '常驻预览没开，改用 stills（要快就先开着：bun scripts/render.ts serve）');
+console.log(other ? `常驻预览开的时候 --${other} ${s!.page[other] === undefined ? '没有写' : `是 ${s!.page[other]}`}，和这次不一样，改用 stills` : '常驻预览没开，改用 stills（要快就先开着：bun scripts/render.ts serve）');
 const pass = ['samples', 'shutter', ...PAGE].flatMap((k) => (opt(k) === undefined ? [] : [`--${k}`, opt(k)!]));
 const p = Bun.spawn([process.execPath, 'scripts/render.ts', 'stills', '--t', times.join(','), '--out', out, ...pass], { cwd: APP, stdout: 'inherit', stderr: 'inherit' });
 process.exit(await p.exited);

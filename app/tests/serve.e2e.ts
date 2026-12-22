@@ -44,7 +44,7 @@ const status = async () => await (await fetch(`http://127.0.0.1:${info.port}/sta
 
 /** 用 shot.ts 拍这几个时刻：退出码、说了什么、耗时。 */
 async function shot(times: string) {
-  const t0 = performance.now(), p = Bun.spawn([process.execPath, 'scripts/shot.ts', times, '--out', OUT], { cwd: APP, stdout: 'pipe', stderr: 'pipe' });
+  const t0 = performance.now(), p = Bun.spawn([process.execPath, 'scripts/shot.ts', times, '--query', SWAP, '--out', OUT], { cwd: APP, stdout: 'pipe', stderr: 'pipe' });
   const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { code: p.exitCode, text: o + e, ms: Math.round(performance.now() - t0) };
 }
