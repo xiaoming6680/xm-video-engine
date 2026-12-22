@@ -139,27 +139,86 @@
 
 ### AE 式零件（可选）
 
-画画的一种办法，不是器官，用不用随你。app 里像 AE 的一套，说明在[场景渲染](场景渲染.md)「动作」一节和各文件开头，示例在预览网址后加参数。
+**手法 → 写法**：按画面上看得见的事查，左边是发生了什么，右边是现成的写法。自己动手写之前先在这里找一眼，撕裂、先灰后彩、散成网点这些都有了；不合适就自己写，用不用随你。「效果」写进图层的 `effects`、调整层或时间线效果条，全部效果和参数在 `engine/effects.ts` 开头；怎么接见[场景渲染](场景渲染.md)「动作」一节，示例在预览网址后加参数。
 
-| 想做 | 用 |
+**换镜头**（`engine/look.ts`，示例 `?look`）
+
+| 画面上 | 写法 |
 |---|---|
-| 关键帧和 AE 式缓动；预览里按 `g` 直接拖关键帧，存下来导出照它渲 | `engine/anim.ts` 的 `K` / `ae()`，`engine/tracks.ts` 的 `kfe`，示例 `?ease` |
+| 切过去闪一下：又亮又糊又褪色，各退各的 | `jumpFlash`；灰、彩一帧一帧交替用它的 `blink` |
+| 从黑里亮起来，先灰后彩，由虚到实 | `develop`；重拍上更猛的用 `flare` |
+| 切进来就过曝发白，几帧落回 | `blaze` |
+| 走的时候散成噪点、散成网点、甩走、只剩高光、变黑 | `leave` 的 `'noise'`、`'dots'`、`'fling'`、`'gleam'`、`'black'` |
+| 黑了一两帧，又灰着闪一下才真的没 | `leave` 的 `back` |
+| 一块颜色扫过整屏，黑变红、白变青 | `clash`（效果 `wash`） |
+| 换景时红、绿、蓝错开的重影 | 时间线条目的 `rgbTime` |
+| 两个镜头叠着换：推走、擦掉、翻页、翻卡片、光圈、百叶窗 | 时间线条目的 `transition`；效果 `linearWipe`、`pageTurn`、`cardWipe`、`irisWipe`、`venetianBlinds`，示例 `?effects` |
+| 只在切点前后几帧变色、冲白 | 跨切点的时间线效果条 + `frameFrom` |
+
+**撕、抖、坏信号**
+
+| 画面上 | 写法 |
+|---|---|
+| 一条条横着撕开、拉成丝 | 效果 `tear` |
+| 方块、整行错位乱跳 | 效果 `blockGlitch` |
+| 红蓝错开：整幅一样多，或越靠边越多 | 效果 `rgbSplit`、`radialSplit` |
+| 震一下、冲一下；落地的余震 | 场景返回的 `shake`、`zoom`，或效果 `transform`；`engine/anim.ts` 的 `kick` |
+| 像手拿着一样轻晃；纸片一顿一顿地抖 | `engine/anim.ts` 的 `wiggle`；`engine/util.ts` 的 `handJitter` |
+| 老电视、录像带、数字故障、像素、印刷套色 | `engine/post.ts` 的 `crt`、`vhs`、`glitch`、`pixel`、`riso`，取值见[复刻配方](复刻配方.md) |
+
+**散开、碎掉、换质感**
+
+| 画面上 | 写法 |
+|---|---|
+| 散成颗粒，从一边散到另一边 | 效果 `blockDissolve` 加 `angle` |
+| 变成网点，亮的地方点大；一直就是网点 | 效果 `dotDissolve`；`halftone` |
+| 马赛克 | 效果 `mosaic` |
+| 像玻璃一样碎开 | 效果 `shatter`（`engine/shatter.ts`），示例 `?deform` |
+| 火花、尘、雪，东西散成粒子（发射器、重力、湍流） | `engine/particles.ts`，示例 `?particles` |
+
+**光和颜色**
+
+| 画面上 | 写法 |
+|---|---|
+| 整幅冲白；过曝发白但黑的还黑 | 效果 `exposure`；`overexpose` |
+| 褪成灰；只留一个颜色；按亮度染成两三个颜色 | 效果 `desaturate`；`leaveColor`；`gradientMap` |
+| 画面发灰，几个镜头色调不一 | `app/src/grade.json` 一个镜头一条曲线，`render.ts tone` 挑出发灰的 |
+| 亮处发光，拖得很远 | 效果 `glow` 加 `deep`；整片一起用后期的 `bloom` |
+| 光束、镜头光晕、漏光；浮雕、内外发光 | 效果 `lightRays`、`lensFlare`、`lightLeak`；`bevel`、`innerGlow`、`outerGlow`，示例 `?effects` |
+| 灯照亮图层、投出影子 | Comp 的 `lights`、图层的 `material`，示例 `?lights`、`?lights=point` |
+
+**动作和时间**
+
+| 画面上 | 写法 |
+|---|---|
+| 快出慢停、蓄力、砸下（关键帧和 AE 式缓动）；预览里按 `g` 直接拖，存下来导出照它渲 | `engine/anim.ts` 的 `K` / `ae()`，`engine/tracks.ts` 的 `kfe`，示例 `?ease` |
+| 弹出来带挤压；几个东西错开到；镜头慢半拍跟上，或提前半拍走 | `engine/anim.ts` 的 `pop`；`stagger`；`follow`、`lead`，示例 `?mg` |
+| 沿着弧线走，头朝前 | `engine/anim.ts` 的 `motionPath`，示例 `?pathops` |
+| 动得快的糊成一道；拖出几份残影；往后拖尾巴 | 导出时的 `--samples`；图层的 `echo`；效果 `directionalBlur` 的 `side: 'back'` |
+| 一顿一顿像逐格拍的；一直循环 | 图层的 `fps`、`engine/util.ts` 的 `stepT`；`engine/anim.ts` 的 `loopOut` |
 | 整段冻结、慢放、倒放 | 时间线条目的 `remap` |
 | 按字范围打动画、竖排、沿路径排字、字里填图案 | `engine/textanim.ts`，示例 `?textanim`、`?typeset` |
 | 线稿描出、按笔顺写字、光一档一档亮开、擦掉；几张关键图换张 | `engine/arrival.ts` + 效果 `reveal`、`engine/swap.ts`，示例 `?reveal` |
-| 描边生长、虚线、重复器、路径抖动和变形 | `engine/shape.ts`，示例 `?shape` |
-| 混合模式、轨道遮罩、预合成 | `engine/gl.ts` 的 `Compositor`、`engine/precomp.ts`，示例 `?blend` |
+
+**形状和变形**
+
+| 画面上 | 写法 |
+|---|---|
+| 线自己画出来、虚线、一个变一排、线在抖、一个形状变成另一个 | `engine/shape.ts`，示例 `?shape` |
+| 圆角、收缩膨胀、扭转、锯齿；几个形状并成一个，外轮廓照样描边、生长 | `drawShape` 的 `ops` / `merge`（`engine/pathops.ts`），示例 `?pathops` |
+| 鼓起来、拧一下、起水波、弯成弧、卷成圈、像透过玻璃球看 | 效果 `bulge`、`twirl`、`ripple`、`bend`、`polar`、`spherize`，示例 `?effects` |
+| 按住几个点拽着它动 | 效果 `puppet`（`engine/puppet.ts`），示例 `?deform` |
+
+**图层和空间**
+
+| 画面上 | 写法 |
+|---|---|
 | 图层：入出点、父子、3D 图层和摄像机、蒙版、效果栈、调整层、回声、逐层 fps、运动模糊 | `engine/layers.ts` 的 `Comp`，示例 `?layers` |
+| 框里一个样、框外一个样；用一层的形状露出另一层 | 调整层加 `masks`；图层的 `matte` |
+| 叠加、滤色、差值这些叠法；几层先合成一张再一起动 | 图层的 `mode`；`engine/precomp.ts`，示例 `?blend` |
 | 字和 three.js 3D、Blender 镜头共用一台摄像机，互相遮挡 | `engine/space.ts` + 图层的 `three`，示例 `?space` |
 | 2.5D 舞台：卡片站在地面、互相穿过、四角钉、朝向摄像机 | 图层的 `cornerPin`、`faceCamera`、`collapse`，示例 `?stage` |
-| 图层效果：模糊、调色（曲线、色彩平衡、保留颜色…）、扭曲（凸起、旋转扭曲、极坐标、网格变形、置换图…）、擦除转场、翻页、卡片擦除、图层样式（内外发光、斜面、渐变叠加…）、光线、镜头光晕、漏光、抠像、自定义着色器 | `engine/effects.ts`（开头有全表），示例 `?effects` |
-| 操控点（Puppet）、碎裂（Shatter） | 效果 `puppet`（`engine/puppet.ts`）、`shatter`（`engine/shatter.ts`），示例 `?deform` |
-| 粒子（Particular 式：发射器、重力、湍流、随寿命变、拉长） | `engine/particles.ts`，示例 `?particles` |
-| 灯光和投影：环境光、平行光、点光、聚光灯（都能投影），图层的材质（投影、接受、高光） | Comp 的 `lights`、图层的 `material`，示例 `?lights`、`?lights=point` |
-| 形状的路径运算：圆角、收缩膨胀、扭转、锯齿、位移路径、合并路径（合并后的外轮廓照样描边、虚线、生长） | `drawShape` 的 `ops` / `merge`（`engine/pathops.ts`），示例 `?pathops` |
-| 运动路径：贝塞尔空间路径、按路程匀速或缓动、自动朝向 | `engine/anim.ts` 的 `motionPath` |
-| 跨两个场景的转场、切点前后几帧的变色和冲白、立体厚度 | 时间线条目的 `transition`、效果条 + `frameFrom`、图层的 `extrude` |
-| wiggle、关键帧循环 | `engine/anim.ts` 的 `wiggle`、`loopOut` |
+| 给平面一点厚度 | 图层的 `extrude` |
 
 ### 效果库（可选）
 
