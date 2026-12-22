@@ -130,6 +130,18 @@ test('cross：字从头到尾是对的，至少有一对先换了位，最后滑
   }
 });
 
+test('竖排也一样：换位顺着这一列走，散开的字往列尾推', () => {
+  const b = new TextBlock('余波仍在', { family: 'NotoSerifSC-400', size: 100, vertical: true }), S = b.states(0, cross({ at: 0 })), y = S.map((s) => s.y + s.dy);
+  expect(y.some((v, i) => i > 0 && v < y[i - 1]!)).toBe(true);
+  const far = b.states(0, scatter({ at: 0 })).at(-1)!;
+  expect(far.dy).toBeGreaterThan(100);
+});
+
+test('假名、谚文和汉字一样按整个字框算：拉伸不会像西文那么狠', () => {
+  const tall = (s: string) => { const b = new TextBlock(s, { family: 'NotoSerifSC-600', size: 100 }); let m = 0; for (let seed = 0; seed < 6; seed++) for (let k = 0; k < 20; k++) for (const q of b.states(k / 60, scatter({ at: 0, seed }))) m = Math.max(m, q.sy / q.sx); return m; };
+  expect(tall('ひかりのこえ')).toBeLessThan(2.6); expect(tall('余波仍在回响')).toBeLessThan(2.6); expect(tall('mesmerizing')).toBeGreaterThan(3);
+});
+
 test('swap：先一个个轮流亮，最后一个字先换个字体，再站住', () => {
   const b = new TextBlock('Signal', { family: 'InterTight@420', size: 100 }), a = swap({ at: 0, face: GOTHIC }), at = (k: number) => b.states((k + 0.5) / 30, a);
   for (let k = 0; k < 6; k++) { const on = at(k).filter((s) => s.alpha > 0); expect(on.map((s) => s.g.i)).toEqual([k]); }

@@ -5,7 +5,7 @@
 //   DrawnFace          代码画出来的字形（拉宽的像素字、直线切角的哥特体……，现成的在 library/kit/glyphs.ts）
 //
 // 混排怎么对齐：同样的字号，各家小写 x 的高从 0.39 到 0.59 个字号都有，直接并排会一大一小。matchSize 换算出「看着一样大」
-//   的字号：文字里有小写就按 x 高对齐，全是大写和数字就按大写的高对齐。汉字不缩放，几款中文字体的字面和中线本来就对得上
+//   的字号：文字里有小写就按 x 高对齐，全是大写和数字就按大写的高对齐。汉字、假名、谚文不缩放，几款中文字体的字面和中线本来就对得上
 //   （实测相差不到 0.03 个字号）。
 //
 // 空心字（glyphOutline）：浏览器的 strokeText 会把笔画重叠处的线也描出来（可变字体、思源、像素字都有重叠），看着像没做完。
@@ -31,7 +31,10 @@ export interface DrawnFace {
 }
 export type Face = string | DrawnFace;
 
+/** 汉字。 */
 export const HAN = /\p{Script=Han}/u;
+/** 占满字框的字：汉字、假名、谚文。混排时不按 x 高缩放，动起来位移按整个字号算。 */
+export const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 export const faceName = (f: Face) => (typeof f === 'string' ? f : f.name);
 
 let mctx: CanvasRenderingContext2D | null = null;

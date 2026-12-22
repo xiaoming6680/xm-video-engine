@@ -10,7 +10,7 @@
 //   按代号写更快（library/kit/glyphs.ts）：fonts: mix('33wg24')
 // 整行宽度（style.width）：行里有能伸缩的字（代码画的拉宽字）就伸它来补齐，没有（或者伸到头还不够）就整行一起缩放。只管每行，不折行。
 import { font } from './type';
-import { advance, faceHas, faceName, faceReady, HAN, matchSize, measureCtx, type Face } from './textface';
+import { advance, CJK, faceHas, faceName, faceReady, matchSize, measureCtx, type Face } from './textface';
 
 export type TextUnit = 'char' | 'word' | 'line';
 export type TextAlign = 'left' | 'center' | 'right';
@@ -125,7 +125,7 @@ function setLines(text: string, segs: Intl.SegmentData[][], faces: Face[] | null
   const caps = !/\p{Ll}/u.test(text), out: Raw = { glyphs: [], lines: [], count: { char: 0, word: 0, line: 0 } };
   const sizes = new Map<string, number>();
   const sizeOf = (f: Face, ch: string) => {
-    if (typeof f === 'string' && HAN.test(ch)) return st.size;
+    if (typeof f === 'string' && CJK.test(ch)) return st.size;
     const k = faceName(f);
     let v = sizes.get(k);
     if (v === undefined) sizes.set(k, (v = matchSize(f, st.family, st.size, caps)));

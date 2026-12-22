@@ -101,7 +101,7 @@ import { canDraw, font } from './type';
 import { clamp, lerp, hash, mod, stepT } from './util';
 import { css as cssColor, parseColor, toLinear, type RGBA } from './color';
 import { Path, pathLength, pointAlong, type Flat } from './shape';
-import { advance, faceHas, fillGlyph, HAN, matchSize, strokeGlyph, type Face, type Mat } from './textface';
+import { advance, CJK, faceHas, fillGlyph, HAN, matchSize, strokeGlyph, type Face, type Mat } from './textface';
 import { layoutReady, type TextStyle, type TextUnit, type TGlyph, type TLayout } from './textlayout';
 import { selectAmounts, type Selector } from './textselect';
 
@@ -330,7 +330,7 @@ interface Shown { ch: string; face: Face; size: number; w: number }
 /** 每个字眼前显示的是哪个字、用哪个字体、多大多宽。没换过的就是排版里的。 */
 function shownGlyphs(L: TLayout, S: Work): Shown[] {
   const st = L.style, caps = !/\p{Ll}/u.test(L.text);
-  const sizeIn = (f: Face, ch: string) => (typeof f === 'string' && HAN.test(ch) ? 1000 : matchSize(f, st.family, 1000, caps));
+  const sizeIn = (f: Face, ch: string) => (typeof f === 'string' && CJK.test(ch) ? 1000 : matchSize(f, st.family, 1000, caps));
   return L.glyphs.map((g) => {
     const i = g.i, n = Math.round(S.offset[i]!);
     if (g.space || (!n && S.chars[i] === g.ch && !S.faces[i])) return { ch: g.ch, face: g.face, size: g.size, w: g.w };

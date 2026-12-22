@@ -26,7 +26,7 @@
 //   reflow 换字时行宽要不要跟着变（scatter 默认不变，词的轮廓站得住；step、slam 默认变）。
 import { clamp, hash, noise1 } from './util';
 import { autoDur, countAt, flickerAt, landAt, shiftChar, type Face, type TextAnimator, type TGlyph, type TLayout } from './textanim';
-import { advance, faceHas, HAN } from './textface';
+import { advance, CJK, faceHas } from './textface';
 
 export interface MoveOpts {
   /** 从哪一刻开始（秒）。给函数就逐词算：(g) => 这个词的时刻，g 是词的第一个字。 */
@@ -106,8 +106,8 @@ type Plan = ReturnType<typeof planner>;
 const rnd = (s: Span, ...k: number[]) => hash(s.seed, s.i, ...k);
 /** 平滑的噪声 0–1：每走 1 换一个新数，中间连续。 */
 const wob = (x: number, s: Span, k: number) => 0.5 + 0.5 * noise1(x, s.seed * 13 + s.i * 7 + k);
-/** 这个字有多大（px）：西文按 x 高，汉字按字号，位移都拿它当单位。 */
-const unit = (g: TGlyph, L: TLayout) => L.style.size * (HAN.test(g.ch) ? 1 : 0.53);
+/** 这个字有多大（px）：西文按 x 高，汉字、假名、谚文按字号，位移都拿它当单位。 */
+const unit = (g: TGlyph, L: TLayout) => L.style.size * (CJK.test(g.ch) ? 1 : 0.53);
 const stepOf = (t: number, s: Span, rate: number) => Math.floor((t - s.at) * rate + 1e-6);
 
 /** 整行滑回来的曲线（1 → 0）：先慢慢爬一小段，猛地一下过去大半，再稳稳停住。 */
@@ -138,7 +138,7 @@ function walk(plan: Plan, stop: (s: Span) => readonly [from: number, to: number]
     charOffset: (g, L, t) => {
       const s = plan(g, L), [a, b] = stop(s), y = 1 - clamp((t - s.at - a * s.dur) / Math.max(1e-6, (b - a) * s.dur));
       if (y <= 0) return 0;
-      const steps = 1 + Math.floor(rnd(s, 1) * 4), jump = HAN.test(g.ch) ? 1 + (s.i % 2) : 1;
+      const steps = 1 + Math.floor(rnd(s, 1) * 4), jump = CJK.test(g.ch) ? 1 + (s.i % 2) : 1;
       return Math.ceil(steps * y ** 1.7 - 1e-6) * jump * (rnd(s, 2) < 0.78 ? 1 : -1);
     },
   };
@@ -154,16 +154,18 @@ export function scatter(o: EnterOpts): TextAnimator[] {
   const beat = (s: Span, t: number) => (t - s.at) * 11 + s.i * 0.41;
   return [...entrance(o, plan), {
     position: (g, L, t) => {
-      const s = plan(g, L), [e, left] = mess(s, t), u = unit(g, L) * amp, f = beat(s, t), h = HAN.test(g.ch);
+      const s = plan(g, L), [e, left] = mess(s, t), u = unit(g, L) * amp, f = beat(s, t), h = CJK.test(g.ch);
       if (!left) return [0, 0];
-      return [u * (0.17 * (left * 24) ** 0.85 + e * (wob(f * 0.8, s, 5) - 0.4) * 1.1), u * e * (wob(f * 0.7, s, 3) - 0.5) * (h ? 2.2 : 1.6)];
+      // 沿着行往行尾推开、横着这一行上下错开；竖排时两个方向对调
+      const along = u * (0.17 * (left * 24) ** 0.85 + e * (wob(f * 0.8, s, 5) - 0.4) * 1.1), across = u * e * (wob(f * 0.7, s, 3) - 0.5) * (h ? 2.2 : 1.6);
+      return L.style.vertical ? [across, along] : [along, across];
     },
     scale: (g, L, t) => {
-      const s = plan(g, L), [e] = mess(s, t), h = HAN.test(g.ch), big = h ? 1 + e * 0.7 * amp * rnd(s, 6) : 1;
+      const s = plan(g, L), [e] = mess(s, t), h = CJK.test(g.ch), big = h ? 1 + e * 0.7 * amp * rnd(s, 6) : 1;
       const tall = Math.max(0, wob(beat(s, t), s, 1) - 0.4) * 5.4 * amp * (h ? 0.35 : 1);
       return [big * (1 - e * 0.16), big * (1 + e * tall)];
     },
-    anchor: (g, L, t) => { const s = plan(g, L); return [0.5, HAN.test(g.ch) ? 0.38 : 0.56 * wob(beat(s, t) * 0.6, s, 2)]; },
+    anchor: (g, L, t) => { const s = plan(g, L); return [0.5, CJK.test(g.ch) ? 0.38 : 0.56 * wob(beat(s, t) * 0.6, s, 2)]; },
   },
   walk(plan, (s) => [0, 0.3 + 0.7 * rnd(s, 21)], o.reflow ?? false),
   // 离收拢还远的字，隔几格断一下；头两格不断，第一帧就是满的
@@ -211,9 +213,9 @@ export function cross(o: EnterOpts): TextAnimator[] {
     position: (g, L, t) => {
       const s = plan(g, L), e = (1 - clamp((t - s.at) / s.dur)) ** 2.3 * amp, u = unit(g, L);
       if (!e) return [0, 0];
-      const j = s.peers[Math.min(s.n - 1, s.i % 2 ? s.i - 1 : s.i + 1)]!, near = j.line === g.line ? j.x + j.w / 2 - g.x - g.w / 2 : 0;
-      const far = near * (trade(s) ? 1.5 : 0.2);
-      return [e * (far + u * (rnd(s, 2) - 0.5) * 0.9), e * u * (rnd(s, 3) - 0.5) * 1.6];
+      // 往隔壁那个字的位置走一倍半（换位）或者一点点（不换）；竖排时隔壁在上下
+      const j = s.peers[Math.min(s.n - 1, s.i % 2 ? s.i - 1 : s.i + 1)]!, far = j.line === g.line ? (trade(s) ? 1.5 : 0.2) : 0, r = [(rnd(s, 2) - 0.5) * 0.9, (rnd(s, 3) - 0.5) * 1.6], v = L.style.vertical ? 1 : 0;
+      return [e * ((j.x + j.w / 2 - g.x - g.w / 2) * far + u * r[v]!), e * ((j.y - g.y) * far + u * r[1 - v]!)];
     },
   }];
 }
@@ -251,7 +253,7 @@ export function pop(o: EnterOpts): TextAnimator[] { return entrance(o, planner(o
 
 /** 这一次轮到哪个字母、跳去哪边：从随机的一个起往后找，要换上去的字母和它差不多宽，不然词里会豁开一个口子。 */
 function pickTick(L: TLayout, seed: number, w: number): readonly [char: number, dir: number] | null {
-  const G = L.glyphs.filter((g) => !g.space && !HAN.test(g.ch)), start = Math.floor(hash(w, seed, 5) * G.length), first = hash(w, seed, 9) < 0.5 ? 1 : -1;
+  const G = L.glyphs.filter((g) => !g.space && !CJK.test(g.ch)), start = Math.floor(hash(w, seed, 5) * G.length), first = hash(w, seed, 9) < 0.5 ? 1 : -1;
   for (let i = 0; i < G.length; i++) {
     const g = G[(start + i) % G.length]!;
     for (const dir of [first, -first]) {
@@ -292,7 +294,7 @@ export function stretch(o: MoveOpts): TextAnimator[] {
   return [{
     position: (g, L, t) => { const s = plan(g, L); return [0, q(s, t) ** 1.7 * unit(g, L) * amp * (rnd(s, 9) - 0.5) * 5]; },
     scale: (g, L, t) => { const s = plan(g, L), e = q(s, t) ** 1.7; return [1 - 0.35 * e, 1 + e * 5 * amp * rnd(s, 8)]; },
-    anchor: (g, L) => [0.5, HAN.test(g.ch) ? 0.38 : 0.5 * rnd(plan(g, L), 7)],
+    anchor: (g, L) => [0.5, CJK.test(g.ch) ? 0.38 : 0.5 * rnd(plan(g, L), 7)],
   },
   { hold: FRAME, reflow: false, charOffset: (g, L, t) => { const s = plan(g, L); return Math.floor(q(s, t) * 5) * (s.i % 2 ? 1 : -1); } },
   { hold: FRAME, opacity: 0, select: (g, L, t) => { const s = plan(g, L); return q(s, t) > 0.65 && (stepOf(t, s, o.rate ?? 30) + s.i) % 2 ? 1 : 0; } }, gone(plan)];
