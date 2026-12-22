@@ -5,7 +5,7 @@
 //   ?brush              手绘线：压力笔刷、线条沸腾、摄影表（kit/tegaki.ts、scenes/demo_brush.ts）
 //   ?mg                 MG 动作：弹簧挤压、经圆变形、一笔画、镜头领先（engine/anim.ts、kit/morph.ts、scenes/demo_mg.ts）
 //   ?ease               AE 式缓动：关键帧的入 / 出速度和影响，和平滑曲线并排（engine/anim.ts、scenes/demo_ease.ts）
-//   ?textanim           文字动画器：按字范围选择的位移、缩放、旋转、透明、模糊、字距、乱码（engine/textanim.ts、scenes/demo_textanim.ts）
+//   ?textanim           动态文字：散开归位、砸下来、换位滑入、进二退一、镜片框、几种离场，混排字和伴随字的小件（engine/textmoves.ts、kit/glyphs.ts、kit/marks.ts、scenes/demo_textanim.ts）
 //   ?shape              形状层：描边生长、虚线、重复器、路径抖动、路径变形（engine/shape.ts、scenes/demo_shape.ts）
 //   ?blend              混合模式、轨道遮罩、预合成图层变换（engine/gl.ts、engine/precomp.ts、scenes/demo_blend.ts）
 //   ?layers             图层系统和效果栈：3D 图层和摄像机、父子、fps、蒙版、效果、调整层、遮罩、回声、时间重映射，

@@ -10,6 +10,9 @@
 #   uv run --no-project --with fonttools python make_fonts_zh.py [--gb2312] [--extra <font>[#n]]… [NotoSansSC[wght].ttf] [NotoSerifSC[wght].ttf]
 # (defaults: the copies Windows 11 ships in C:\Windows\Fonts; Google Fonts has the same files)
 # --gb2312: also keep every GB2312 character (larger files, for work in progress: new text needs no rerun).
+# Every character comes with its neighbours in code order (NEAR each side, common ones only): the text animator swaps
+# Chinese glyphs for their neighbours (app/src/engine/textanim.ts shiftChar: same radical, "almost right"), and only
+# lands on characters the font has.
 # A project's own Chinese display faces (a brush script for the translation, a face picked from
 # tools/font_sheet.py — 马善政, PingFang, 华文行楷…): every .ttf / .otf / .ttc in app/public/fonts/src/zh/, and each
 # --extra file (#n: the face in a .ttc), is cut to the same characters plus printable ASCII and saved as
@@ -19,6 +22,7 @@ import io
 import json
 import re
 import sys
+from bisect import bisect_left
 from pathlib import Path
 
 from fontTools.subset import Options, Subsetter
@@ -69,15 +73,23 @@ for f in sorted((ROOT / "app" / "src").rglob("*.ts")):
     src = f.read_text(encoding="utf-8")
     texts += [m for m in LITERAL.findall(src) if han(m)]
 chars = {c for c in "".join(texts) if ord(c) >= 0x2000}
+common = set()  # GB2312：6763 个常用汉字和全角标点
+for hi in range(0xA1, 0xF8):
+    for lo in range(0xA1, 0xFF):
+        try:
+            c = bytes([hi, lo]).decode("gb2312")
+        except UnicodeDecodeError:
+            continue
+        if ord(c) >= 0x2000:
+            common.add(c)
 if GB2312:
-    for hi in range(0xA1, 0xF8):
-        for lo in range(0xA1, 0xFF):
-            try:
-                c = bytes([hi, lo]).decode("gb2312")
-            except UnicodeDecodeError:
-                continue
-            if ord(c) >= 0x2000:
-                chars.add(c)
+    chars |= common
+else:
+    NEAR = 6
+    ideographs = sorted(c for c in common if "\u4e00" <= c <= "\u9fff")
+    for c in [c for c in chars if "\u4e00" <= c <= "\u9fff"]:
+        i = bisect_left(ideographs, c)
+        chars.update(ideographs[max(0, i - NEAR) : i + NEAR + 1])
 chars = sorted(chars)
 print(len(chars), "characters:", "".join(chars) if not GB2312 else "(GB2312 and the video's)")
 
