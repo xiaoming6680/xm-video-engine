@@ -121,7 +121,7 @@
 | 3D 东西放进实拍画面（反求摄像机） | 运动恢复结构 + 光束法平差 | `tools/camtrack.py` → `engine/track.ts` 的 `camera(t)`、`points`、`groundY`，示例 `?camtrack` |
 | 粒子：火花、尘、雪、字散开 | 实例化的 three.js 点 | `engine/particles.ts`（当 three 图层用，跟合成摄像机） |
 | 复古后期：CRT、VHS、故障、网点、调色 | 后期着色器 | `engine/post.ts` 的参数（默认全关），取值见[复刻配方](复刻配方.md) |
-| 照着参考片复刻一个镜头 | 逐帧对照 | [复刻配方](复刻配方.md)、`tools/refmatch.py`、技能 `mv-refmatch` |
+| 照着参考片复刻一个镜头 | 逐帧对照 | [复刻配方](复刻配方.md)、`tools/ref.py`、技能 `mv-refmatch` |
 | 选字体 | 出对比图 | `tools/font_sheet.py` |
 
 `app/` 怎么写场景、怎么预览：[场景渲染](场景渲染.md)。

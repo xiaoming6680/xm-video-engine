@@ -39,7 +39,8 @@ def take(src: Path, out: Path, a, source: str) -> None:
     if v.hdr:
         print("注意：这是 HDR 片，没有做色调映射，颜色会发灰；要准就先转成 SDR")
     first, last = v.span(a.t0, a.t1)
-    n = extract(src, begin_sequence(out), first, last, 1, a.fps, a.width, a.png)
+    even = a.fps or (v.fps if v.stamps is not None else None)       # 图层按恒定帧率读：帧率不恒定的先补成平均帧率
+    n = extract(src, begin_sequence(out), first, last, 1, even, a.width, a.png)
     if not n:
         raise MediaError("一帧都没抽出来：检查 --from / --to 是不是超出了片长")
     w, h = v.fit(a.width) if a.width else (v.width, v.height)

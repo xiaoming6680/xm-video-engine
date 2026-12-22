@@ -1,0 +1,549 @@
+"""拆参考片，和参考片同刻对照。在引擎或项目根目录运行；对照图默认写到 out/ref/，参考片的派生文件写到 refs/<名>/（都不进仓库、不发布）。
+
+看懂原片：
+  python tools/ref.py pull refs/参考.mp4                       # 整片解成原尺寸逐帧图 refs/参考/frames/00000.jpg …（先打印要占多少空间），一张张看
+  python tools/ref.py shots refs/参考.mp4                      # 切点表 refs/参考/shots.json：每个镜头从哪到哪、怎么切过来，切过来以后亮度、清晰度、饱和度各用几帧回到平稳
+  python tools/ref.py look refs/参考.mp4 470:476 [--box 600,200,1300,600] [--gamma 0.6] [--gain 1.5] [--chan r] [--ruler] [--pt 640,360]
+      # 任意几帧排成大图：裁一块、提亮暗部、单看一个通道、画坐标刻度（刻度是原片像素，直接读位置和大小）；--pt 打印这个点每一帧的颜色
+做的时候对照（我们这边 --ours 可以是视频、render.ts stills 的静帧目录、一张图；不给就让 app 现出静帧，--query / --only / --samples 传给它）：
+  python tools/ref.py pair refs/参考.mp4 470:490:4 --ours out/v3.mp4 [--box …] [--diff] [--side]    # 同一刻上原片、下我们
+  python tools/ref.py pair refs/参考.mp4 shots --ours out/v3.mp4        # 每个镜头取中间一帧，全片一览；cuts:40s:60s 是这段里每个切点前后各两帧
+  python tools/ref.py motion refs/参考.mp4 --ours out/v3.mp4 [--bar 1.6 | --seg 副歌:40:8] [--step 2] [--flow]    # 逐段比镜头里动了多少，出曲线图
+  python tools/ref.py video refs/参考.mp4 --ours out/v3.mp4 [--from 40 --to 48] [--loops 1 --slow 0]              # 带原声的左右并排视频
+  # 切点前后接不接得上：python tools/qa/seams.py out/v3.mp4 --ref refs/参考.mp4
+
+<帧段>：470（帧号，从 0 数）、470:490（到 490 为止，含）、470:490:4（隔 4 帧）、19.6s、19.6s:20.4s（秒）、shots（每个镜头中间一帧）、
+cuts（每个切点前后各两帧；这两个后面可以加 :起:止 只看一段），逗号隔开可以混写。
+帧段里的帧号和秒都是原片的；motion、video 的 --from / --to / --seg 是歌曲的秒，两边从头对齐时没有区别。不是从头对齐时：--ref-start 是歌曲第 0 秒
+对应原片第几秒，--ours-start 是我们那支视频的第 0 秒是歌曲第几秒（默认读 app/src/config.ts 的 VIDEO_START）。
+颜色、帧号都按片子自己的来（tools/qa/frames.py）；24 帧的原片和 60 帧的成片按时刻对齐：原片这一帧出现的那一刻，我们屏幕上是什么。
+
+想知道机位怎么动、东西在空间里什么形状：在画面里找一个形状已知的东西当尺子——等距的柱子、重复的图案、方格、一拍一个的波形，或者自己假设它
+多长多宽。用 look --ruler 逐帧读出它几个点在画面上的位置，写一个「机位 + 朝向 + 焦距 → 画面位置」的投影函数，拿 scipy 的 least_squares
+（loss='soft_l1'）把每一帧的机位一起求出来，再加一点“速度别突变”的约束。投影和读数差几像素以内就算对。机位有了，同样的办法反过来用：绕着走的
+线、远处的物体，假设它是只有几个参数的曲线（螺旋的半径和转速），用读到的点求这几个参数。灯在闪也一样：每组灯单独渲一套底图，
+用 nnls 求每一帧各组灯开多大。这样得到的是能改、能插帧的机制，不是一帧帧描下来的数。镜头里有足够多的纹理时，先试 tools/camtrack.py。
+"""
+import argparse
+import json
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
+import motion  # noqa: E402
+import shots as S  # noqa: E402
+from ffmpeg_path import FFMPEG, find_bun  # noqa: E402
+from frames import MediaError, begin_sequence, cli, decode_audio, extract, finish_sequence, font, frames_at, imread, label, sheet, video, watch  # noqa: E402
+from project_config import video_start  # noqa: E402
+
+ROOT = Path.cwd()
+OUT = Path("out/ref")
+PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+SHEET = 1920                    # 一页对照图的宽
+
+
+# ---------------------------------------------------------------- 一路画面
+class Side:
+    """原片或我们：视频、pull / footage 抽好的帧目录、文件名带秒数的静帧目录、单张图。取到的都是 RGB。"""
+
+    def __init__(self, path):
+        p = Path(path)
+        p = p / "frames" if (p / "frames/meta.json").exists() else p
+        self.path, self.film, self.meta, self.stills = p, None, None, []
+        if (p / "meta.json").exists():
+            self.meta = json.loads((p / "meta.json").read_text(encoding="utf-8"))
+            src = Path(self.meta.get("source") or "")
+            self.film = src if src.is_file() and self.meta.get("base") == 0 else None    # pull 的目录：帧号就是原片的，缺的可以从原片取
+            self.size = (self.meta["width"], self.meta["height"])
+        elif p.is_dir() or p.suffix.lower() in PICTURES:
+            named = [(re.search(r"(-?\d+(?:\.\d+)?)$", f.stem), f) for f in (p.iterdir() if p.is_dir() else [])]
+            self.stills = sorted((float(m[1]), f) for m, f in named if m and f.suffix.lower() in PICTURES) if p.is_dir() else [(None, p)]
+            if not self.stills:
+                raise MediaError(f"{p} 里没有文件名带秒数的静帧（render.ts stills 出的是 f_0001.20.png 这样的）")
+            self.size = imread(self.stills[0][1]).shape[1::-1]
+        else:
+            self.film = p
+            v = video(p)
+            self.size = (v.width, v.height)
+        self.fps = self.meta["fps"] if self.meta else video(self.film).fps if self.film else 0.0
+        self.name = p.parent.name if p.name == "frames" else p.stem
+        self.slack = 0.02           # 秒：静帧差多久以内算同一刻
+
+    def index(self, t: float) -> int:
+        return video(self.film).index(t) if self.film else max(0, int((t - self.meta.get("start", 0) + 6e-4) * self.fps))
+
+    def time(self, n: int) -> float:
+        return video(self.film).time(n) if self.film else self.meta.get("start", 0) + n / self.fps
+
+    @property
+    def last(self) -> int:
+        """最后一帧的帧号。"""
+        if self.film:
+            v = video(self.film)
+            return (v.count or round(v.seconds * v.fps)) - 1
+        return self.meta["last"] - self.meta.get("base", self.meta["first"])
+
+    def reach(self, zero: float) -> tuple[float, float]:
+        """盖到歌曲的第几秒到第几秒；zero 是这一路的第 0 秒对应歌曲第几秒。"""
+        if self.stills:
+            named = [t for t, _ in self.stills if t is not None]
+            return (min(named), max(named)) if named else (-np.inf, np.inf)
+        return zero, zero + self.time(self.last + 1)
+
+    def frames(self, ns: list[int], size=None) -> list[np.ndarray]:
+        """第几帧（从 0 数）；size 省略是原尺寸。"""
+        if not self.meta:
+            return frames_at(self.film, ns, size)
+        d, ext = self.meta["pattern"].count("#"), self.meta["pattern"].rsplit(".", 1)[-1]
+        base = self.meta.get("base", self.meta["first"])        # 抽帧工具写的从 1 编号，pull 写的就是帧号
+        files = [self.path / f"{n + base:0{d}d}.{ext}" for n in ns]
+        if self.film and not all(f.exists() for f in files):    # 只解了一段：缺的从原片里取
+            return frames_at(self.film, ns, size)
+        return [shrink(imread(f)[..., ::-1], size) for f in files]
+
+    def at(self, ts: list[float], size=None) -> list[np.ndarray | None]:
+        """这一路自己的第几秒，屏幕上是什么；片头之前、片尾之后是 None。"""
+        if not self.stills:
+            on = [-1e-3 <= t < self.time(self.last + 1) for t in ts]
+            ims = iter(self.frames([min(self.last, self.index(t)) for t, k in zip(ts, on) if k], size))
+            return [next(ims) if k else None for k in on]
+        out = []
+        for t in ts:
+            s, f = min(self.stills, key=lambda x: abs(x[0] - t) if x[0] is not None else 0)
+            if s is not None and abs(s - t) > self.slack:
+                raise MediaError(f"{self.path} 里没有 {t:.3f} 秒的静帧，最近的是 {s:g} 秒")
+            out.append(shrink(imread(f)[..., ::-1], size))
+        return out
+
+
+def film_of(s: Side) -> Path:
+    if not s.film:
+        raise MediaError(f"{s.path}：这一步要连续的视频，静帧不行")
+    return s.film
+
+
+def shrink(im: np.ndarray, size) -> np.ndarray:
+    if not size or (im.shape[1], im.shape[0]) == tuple(size):
+        return np.ascontiguousarray(im)
+    return cv2.resize(im, size, interpolation=cv2.INTER_AREA if size[0] < im.shape[1] else cv2.INTER_CUBIC)
+
+
+def inside(size: tuple[int, int], box: tuple[int, int]) -> tuple[int, int]:
+    """保持比例放进 box 里的尺寸；比例差不到 2% 就直接铺满。"""
+    k = min(box[0] / size[0], box[1] / size[1])
+    w, h = round(size[0] * k), round(size[1] * k)
+    return tuple(box) if min(w / box[0], h / box[1]) > 0.98 else (w, h)
+
+
+def pad(im: np.ndarray | None, size: tuple[int, int]) -> np.ndarray:
+    """补黑边到 size，画面居中；None 就是全黑。"""
+    out = np.zeros((size[1], size[0], 3), np.uint8)
+    if im is None:
+        return out
+    h, w = im.shape[:2]
+    if (w, h) == tuple(size):
+        return im
+    x, y = (size[0] - w) // 2, (size[1] - h) // 2
+    out[y:y + h, x:x + w] = im
+    return out
+
+
+# ---------------------------------------------------------------- 参数
+def home(film: Path, name: str | None = None) -> Path:
+    """参考片派生文件放哪：refs/<名>/。片子本来就在 refs/<名>/ 里就放在它旁边。"""
+    if film.is_dir():
+        return film.parent if film.name == "frames" else film
+    return Path("refs") / (name or (film.parent.name if film.parent.parent.name == "refs" else film.stem))
+
+
+def shot_table(s: Side, a) -> list[S.Shot]:
+    """已有的切点表，没有就现查一遍存下来。"""
+    f = Path(a.shots) if getattr(a, "shots", None) else home(s.film if s.film and not s.meta else s.path) / "shots.json"
+    if f.exists():
+        return S.load(f)
+    print(f"还没有切点表，先查一遍（存成 {f.as_posix()}，下次直接用）……", flush=True)
+    table = S.find_shots(film_of(s))
+    S.save(table, f, s.fps, str(s.film))
+    return table
+
+
+def pick(spec: str | None, s: Side, a) -> list[int]:
+    """帧段 → 原片帧号。写法见文件开头。"""
+    if not spec:
+        raise MediaError("还要写看哪几帧：470、470:490:4、19.6s:20.4s、shots、cuts")
+    out = []
+    num = lambda x: s.index(float(x[:-1])) if x.endswith("s") else int(x)  # noqa: E731
+    for part in filter(None, spec.replace(" ", "").split(",")):
+        lo, *rest = part.split(":")
+        try:
+            if lo in ("shots", "cuts"):
+                t = [x for x in shot_table(s, a) if not rest or num(rest[0]) <= x.first <= num(rest[1])]
+                out += [x.middle for x in t] if lo == "shots" else [x.first + k for x in t if x.how not in ("片头", "开头") for k in (-2, -1, 0, 1)]
+                continue
+            first = num(lo)
+            end = num(rest[0]) if rest else first
+            out += range(first, end + 1, int(rest[1]) if len(rest) > 1 else 1)
+        except (ValueError, IndexError):
+            raise MediaError(f"看不懂帧段 {part!r}：帧号写整数（470、470:490、470:490:4），秒要带 s（19.6s、19.6s:20.4s）") from None
+    out = [n for n in out if 0 <= n <= s.last]
+    if not out:
+        raise MediaError(f"{spec} 不在片子里：一共 0–{s.last} 帧，{s.time(s.last):.2f} 秒")
+    return out
+
+
+def box_of(text: str | None, size: tuple[int, int]) -> tuple[int, int, int, int]:
+    if not text:
+        return (0, 0, *size)
+    try:
+        x0, y0, x1, y1 = (int(v) for v in text.split(","))
+    except ValueError:
+        raise MediaError(f"--box 要写 左,上,右,下（像素），不是 {text!r}") from None
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(size[0], x1), min(size[1], y1)
+    if x1 - x0 < 4 or y1 - y0 < 4:
+        raise MediaError(f"--box {text} 不在 {size[0]}×{size[1]} 的画面里")
+    return x0, y0, x1, y1
+
+
+def our_start(a) -> float:
+    return a.ours_start if a.ours_start is not None else video_start(ROOT)
+
+
+def app_stills(a, ts: list[float], query: str) -> Path:
+    """让 app 把这些时刻（歌曲秒）出成静帧，返回临时目录（用完由调用的人删）。常驻预览开着时 shot.ts 直接拿图，没开它自己退回 stills。"""
+    app = ROOT / "app"
+    if not (app / "scripts/render.ts").exists():
+        raise MediaError("这里没有 app：用 --ours 给一支视频、一个静帧目录或一张图")
+    q = "&".join(x for x in (a.query, query) if x)
+    cmd = [*(["scripts/shot.ts"] if (app / "scripts/shot.ts").exists() else ["scripts/render.ts", "stills"]), "--t", ",".join(f"{t:.6g}" for t in ts),
+           "--samples", str(a.samples), *(["--query", q] if q else []), *(["--only", a.only] if a.only else [])]
+    tmp = Path(tempfile.mkdtemp(prefix="ref_"))
+    try:
+        r = subprocess.run([find_bun(), *cmd, "--out", str(tmp)], cwd=app, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
+    except FileNotFoundError:
+        tmp.rmdir()
+        sh, out = OUT / "stills.sh", (OUT / "stills").as_posix()
+        sh.parent.mkdir(parents=True, exist_ok=True)
+        sh.write_text(f"cd app && bun {shlex.join(cmd)} --out ../{out}\n", encoding="utf-8", newline="\n")
+        raise MediaError(f"这个 Python 找不到 bun。先自己跑 bash {sh.as_posix()}（要出的静帧都写在里面），再加 --ours {out}" + (" --ungraded" if "grade=off" in q else "")) from None
+    if r.returncode or "SCENE ERRORS" in r.stdout + r.stderr:
+        print((r.stdout + r.stderr)[-3000:], file=sys.stderr)
+    if r.returncode:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise MediaError("app 没出成静帧，报错在上面")
+    return tmp
+
+
+@contextmanager
+def our_side(a, ref: Side, ts: list[float], query: str = ""):
+    """我们这一路，和它的第 0 秒是歌曲第几秒。没给 --ours 就让 app 现出 ts 这些时刻的静帧，用完删掉。"""
+    tmp = None if a.ours else app_stills(a, ts, query)
+    try:
+        s = Side(a.ours or tmp)
+        s.slack = max(s.slack, 1 / ref.fps) if ref.fps else s.slack       # 静帧落在原片同一帧里就行
+        yield s, 0.0 if s.stills else our_start(a)
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- 出图
+def dress(im: np.ndarray, box, k: float, cell: tuple[int, int], a) -> Image.Image:
+    """裁、调亮、单看一个通道、缩放、画刻度。im 是原尺寸的 k 倍，box 按原尺寸写。"""
+    x0, y0, x1, y1 = box
+    im = im[round(y0 * k):round(y1 * k), round(x0 * k):round(x1 * k)]
+    if a.chan:
+        one = cv2.transform(im, S.LUMA) if a.chan == "l" else im[..., "rgb".index(a.chan)]
+        im = np.stack([one] * 3, axis=2)
+    if a.gain != 1 or a.gamma != 1:
+        im = cv2.LUT(np.ascontiguousarray(im), (np.clip(np.arange(256) / 255 * a.gain, 0, 1) ** a.gamma * 255 + 0.5).astype(np.uint8))
+    out = Image.fromarray(shrink(im, cell))
+    if a.ruler:
+        ruler(out, box)
+    return out
+
+
+def ruler(im: Image.Image, box) -> None:
+    """每隔一段画一条细线，边上标原片的像素坐标。"""
+    x0, y0, x1, y1 = box
+    w = x1 - x0
+    step = next(s for s, most in ((10, 160), (20, 420), (50, 900), (100, 2400), (200, 1e9)) if w <= most)
+    k, d, f = im.width / w, ImageDraw.Draw(im, "RGBA"), font(max(11, min(15, im.width // 60)))
+    for x in range((x0 // step + 1) * step, x1, step):
+        d.line(((x - x0) * k, 0, (x - x0) * k, im.height), fill=(80, 220, 255, 80))
+        d.text(((x - x0) * k + 2, im.height - f.size - 4), str(x), fill=(80, 230, 255), font=f)
+    for y in range((y0 // step + 1) * step, y1, step):
+        d.line((0, (y - y0) * k, im.width, (y - y0) * k), fill=(80, 220, 255, 80))
+        d.text((im.width - 5 * f.size // 2, (y - y0) * k + 1), str(y), fill=(80, 230, 255), font=f)
+
+
+def layout(n: int, a, size: tuple[int, int], stack: int = 1):
+    """一格多宽、几列，和解码用的缩放倍数 → (裁哪块, 倍数, 格子尺寸, 列, 每页几行)。"""
+    box = box_of(a.box, size)
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    cols = a.cols or (1 if n == 1 else 2 if n <= 4 else 3 if n <= 9 else 4)
+    w = a.width or min(SHEET // cols, 4 * bw)
+    cell = (w, max(1, round(bh * w / bw)))
+    return box, min(1.0, w / bw), cell, cols, a.rows or max(1, 2400 // (cell[1] * stack + 4))
+
+
+def save(tiles: list[Image.Image], cols: int, rows: int, out: str | None, default: str) -> None:
+    """排成一张或几页，打印路径。"""
+    p = Path(out) if out else OUT / default
+    p.parent.mkdir(parents=True, exist_ok=True)
+    pages = [tiles[i:i + cols * rows] for i in range(0, len(tiles), cols * rows)]
+    for i, part in enumerate(pages):
+        q = p if len(pages) == 1 else p.with_stem(f"{p.stem}_{i}")
+        im = sheet(part, cols)
+        im.save(q, quality=91)
+        print(f"{q.as_posix()}  {im.width}×{im.height}")
+
+
+# ---------------------------------------------------------------- 子命令
+def cmd_pull(a) -> None:
+    film = Path(a.film)
+    v, out = video(film), home(film, a.name) / "frames"
+    first, last = v.span(a.from_, a.to)
+    n = (last or v.count or round(v.seconds * v.fps)) - first
+    need = n * v.width * v.height * (1.6 if a.png else 0.25)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(out.parent).free
+    print(f"{n} 帧，{v.width}×{v.height}，{v.fps:g} 帧每秒，大约要 {need / 1e9:.2g} GB（盘上还有 {free / 1e9:.0f} GB）……", flush=True)
+    if need > free * 0.9:
+        raise MediaError("盘上放不下：用 --from / --to 只解一段")
+    if v.hdr:
+        print("注意：这是 HDR 片，没有做色调映射，颜色会发灰；要量颜色就先转成 SDR")
+    got = extract(film, begin_sequence(out), first, last, first, png=a.png)
+    if not got:
+        raise MediaError("一帧都没解出来：检查 --from / --to 是不是超出了片长")
+    finish_sequence(out, {"fps": v.fps, "first": first, "last": first + got - 1, "base": 0, "start": round(v.start, 6), "width": v.width, "height": v.height,
+                          "pattern": f"#####.{'png' if a.png else 'jpg'}", "duration": got / v.fps, "source": str(film)})
+    print(f"{out.as_posix()}/{first:05d}.… – {first + got - 1:05d}：{got} 帧。文件名就是帧号（从 0 数），第 n 帧从 {'n' if not v.start else f'{v.start:.3f} + n'} / {v.fps:g} 秒开始")
+
+
+def cmd_shots(a) -> None:
+    s = Side(a.film)
+    film = film_of(s)
+    table = S.find_shots(film, a.from_, a.to)
+    whole = a.from_ is None and a.to is None
+    out = Path(a.out) if a.out else home(s.path if s.meta else film) / "shots.json" if whole else OUT / f"{film.stem}_shots.json"
+    S.save(table, out, s.fps, str(film))
+    print(f"{'镜头':<4}{'帧':>12}{'秒':>12}{'长':>7}  怎么切过来    刚切过来是平稳时的几倍 → 几帧回到平稳（— 没稳下来）")
+    for x in table:
+        back = [f"{S.NAMES[k]} ×{m['ratio']:.2f} → {'—' if m['frames'] is None else m['frames']}" for k, m in x.settle.items()]
+        print(f"{x.i:>4}  {x.first:>5}–{x.last:<5}{x.start:>9.3f}{x.last - x.first + 1:>6} 帧  {x.how:<9}{'  '.join(back) or '太短'}")
+    print(f"\n{len(table)} 个镜头，中位 {np.median([x.last - x.first + 1 for x in table]):.0f} 帧。{S.summary(table)}\n{out.as_posix()}（每个镜头前 24 帧的倍数也在里面）")
+
+
+def cmd_look(a) -> None:
+    s = Side(a.film)
+    if s.stills and s.stills[0][0] is not None:
+        raise MediaError("look 看视频、pull 过的目录或一张图；一批静帧直接打开就行")
+    ns = [0] if s.stills else pick(a.frames, s, a)
+    box, k, cell, cols, rows = layout(len(ns), a, s.size)
+    size = (round(s.size[0] * k), round(s.size[1] * k))
+    for p in a.pt or []:
+        colour(s, ns, p)
+    tiles = [dress(im, box, k, cell, a) for im in (s.at([0.0], size) if s.stills else s.frames(ns, size))]
+    if not s.stills:
+        tiles = [label(im, f"#{n}  {s.time(n):.3f}s") for n, im in zip(ns, tiles)]
+    save(tiles, cols, rows, a.out, f"{s.name}_look.jpg")
+
+
+def colour(s: Side, ns: list[int], point: str) -> None:
+    """打印一个点（7×7 平均）在每一帧的颜色。"""
+    try:
+        x, y = (int(v) for v in point.split(","))
+    except ValueError:
+        raise MediaError(f"--pt 要写 x,y（像素），不是 {point!r}") from None
+    if not (0 <= x < s.size[0] and 0 <= y < s.size[1]):
+        raise MediaError(f"--pt {point} 不在 {s.size[0]}×{s.size[1]} 的画面里")
+    for n, im in zip(ns, s.at([0.0]) if s.stills else s.frames(ns)):
+        r, g, b = (round(float(v)) for v in im[max(0, y - 3):y + 4, max(0, x - 3):x + 4].reshape(-1, 3).mean(axis=0))
+        print(f"  {'' if s.stills else f'#{n} '}({x}, {y})  rgb({r}, {g}, {b})  #{r:02x}{g:02x}{b:02x}")
+
+
+def cmd_pair(a) -> None:
+    ref = Side(a.film)
+    if ref.stills:
+        ns, ts, song = [0], [0.0], [0.0]                       # 两张图直接比
+    else:
+        ns = pick(a.frames, ref, a)
+        ts = [ref.time(n) for n in ns]
+        song = [t - a.ref_start for t in ts]
+    parts = 3 if a.diff else 2
+    box, k, cell, cols, rows = layout(len(ns), a, ref.size, 1 if a.side else parts)
+    if a.side:
+        cell = (cell[0] // parts, max(1, cell[1] // parts))
+        k = min(1.0, cell[0] / (box[2] - box[0]))
+    full = (round(ref.size[0] * k), round(ref.size[1] * k))
+    tiles = []
+    with our_side(a, ref, song) as (ours, zero):
+        size = inside(ours.size, full)
+        for i in range(0, len(ns), 24):                        # 一批一批取，全片一览也不占多少内存
+            A = ref.at(ts[i:i + 24], full) if ref.stills else ref.frames(ns[i:i + 24], full)
+            for n, t, x, y in zip(ns[i:], song[i:], A, ours.at([t - zero for t in song[i:i + 24]], size)):
+                note, y = "（没有这一段）" if y is None else "", pad(y, full)
+                row = [label(dress(x, box, k, cell, a), "原片" + ("" if ref.stills else f" #{n}  {t + a.ref_start:.3f}s")),
+                       label(dress(y, box, k, cell, a), "我们" + ("" if ref.stills else f" {t:.3f}s") + note, "#7f7")]
+                if a.diff:
+                    d = cv2.absdiff(cv2.transform(x, S.LUMA), cv2.transform(y, S.LUMA))
+                    row.append(label(dress(np.stack([cv2.convertScaleAbs(d, alpha=2)] * 3, axis=2), box, k, cell, a), "亮度差 ×2", "#fff"))
+                tiles.append(sheet(row, len(row) if a.side else 1, 2))
+    save(tiles, cols, rows, a.out, f"{ref.name}_pair.jpg")
+
+
+def cmd_motion(a) -> None:
+    ref, ours, zero = film_of(Side(a.film)), film_of(Side(a.ours)), our_start(a)
+    if a.seg:
+        try:
+            segs = [(n, float(b), float(b) + float(d)) for n, b, d in (x.rsplit(":", 2) for x in a.seg)]
+        except ValueError:
+            raise MediaError("--seg 要写 名字:起:长（秒），例如 副歌:40:8") from None
+        t0, t1 = min(x[1] for x in segs), max(x[2] for x in segs)
+    else:
+        t0 = zero if a.from_ is None else a.from_
+        t1 = a.to if a.to is not None else min(video(ours).end + zero, video(ref).end - a.ref_start)
+        ks = range(int(t0 / a.bar + 1e-6), int(np.ceil(t1 / a.bar - 1e-6)))
+        segs = [(f"{k + 1:02d}", max(t0, k * a.bar), min(t1, (k + 1) * a.bar)) for k in ks]
+    motion.compare(ref, ours, a.ref_start, zero, t0, t1, segs, max(1, a.step), a.cut, a.flow, Path(a.out) if a.out else OUT / f"{ref.stem}_motion.png")
+
+
+def cmd_video(a) -> None:
+    ref, ours, zero = film_of(Side(a.film)), film_of(Side(a.ours)), our_start(a)
+    vr, vo = video(ref), video(ours)
+    fps = a.fps or vr.fps
+    n0 = vr.index((zero if a.from_ is None else a.from_) + a.ref_start)     # 退到原片的帧边界：两边每一帧都是同一个时刻
+    t0 = vr.time(n0) - a.ref_start
+    t1 = min(x for x in (a.to, vo.end + zero, vr.end - a.ref_start) if x is not None)
+    ts = t0 + np.arange(int((t1 - t0) * fps + 1e-3)) / fps
+    if len(ts) < 2:
+        raise MediaError("两边没有重叠的时间：检查 --from / --to、--ref-start、--ours-start")
+    h = min(1080, round(a.width * vr.height / vr.width))
+    size = (round(h * vr.width / vr.height / 2) * 2, h // 2 * 2)
+    fit = inside((vo.width, vo.height), size)
+
+    def frames():
+        for t, x, y in zip(ts, watch(ref, ts + a.ref_start, size), watch(ours, ts - zero, fit)):
+            left = label(Image.fromarray(x), f"原片 #{vr.index(t + a.ref_start)}  {t + a.ref_start:.3f}s")
+            yield np.hstack([left, label(Image.fromarray(pad(y, size)), f"我们 {t:.3f}s", "#7f7")])
+
+    src = {"ref": (ref, ts[0] + a.ref_start), "ours": (ours, ts[0] - zero)}.get(a.sound)
+    snd = decode_audio(src[0], max(0.0, src[1]), len(ts) / fps) if src else None
+    out = Path(a.out) if a.out else OUT / f"{ref.stem}_video.mp4"
+    with encoder(out, (size[0] * 2, size[1]), fps, fill(snd, round(len(ts) / fps * 48000), a.loops, a.slow)) as put:
+        for _ in range(a.loops):
+            for im in frames():
+                put(im.tobytes())
+        for im in frames() if a.slow > 1 else ():
+            for _ in range(round(a.slow)):
+                put(im.tobytes())
+    print(f"{out.as_posix()}：{ts[0]:.2f}–{ts[-1]:.2f} 秒，{fps:g} 帧每秒，原速 {a.loops} 遍" + (f" + 慢放 {a.slow:g} 倍 1 遍（没有声音）" if a.slow > 1 else ""))
+
+
+def fill(snd: np.ndarray | None, n: int, loops: int, slow: float) -> np.ndarray | None:
+    """每一遍的声音正好 n 个采样，慢放那一遍是静音。"""
+    if snd is None:
+        return None
+    one = np.zeros((n, 2), np.float32)
+    one[:min(n, len(snd))] = snd[:n]
+    return np.concatenate([one] * loops + ([np.zeros((n * round(slow), 2), np.float32)] if slow > 1 else []))
+
+
+@contextmanager
+def encoder(out: Path, size: tuple[int, int], fps: float, sound: np.ndarray | None):
+    """一张张写 RGB 帧，出一支带 BT.709 标签的 MP4。"""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as d:
+        cmd = [FFMPEG, "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", f"{fps:.6f}", "-i", "-"]
+        if sound is not None:
+            (Path(d) / "a.raw").write_bytes(sound.tobytes())
+            cmd += ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", str(Path(d) / "a.raw"), "-c:a", "aac", "-b:a", "192k"]
+        cmd += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+                "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-movflags", "+faststart", str(out)]
+        with open(Path(d) / "err.txt", "w+b") as err:
+            p, gone = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err), None
+            try:
+                yield p.stdin.write
+                p.stdin.close()
+                p.wait(600)
+            except OSError as e:                                # ffmpeg 中途退出，管道断了：原因在 err.txt
+                gone = e
+            finally:
+                p.kill()
+            if p.wait() or gone:
+                err.seek(0)
+                raise MediaError(f"合成失败：{err.read().decode('utf-8', 'replace').strip()[-400:] or gone}")
+
+
+# ---------------------------------------------------------------- 命令行
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="cmd", required=True, metavar="pull | shots | look | pair | motion | video")
+
+    def add(name: str, fn, text: str, *, ours: bool | None = None, span: str = "", sheet_: bool = False):
+        p = sp.add_parser(name, help=text, description=text)
+        p.set_defaults(fn=fn)
+        p.add_argument("film", help="原片：视频，或 pull 过的 refs/<名>")
+        if ours is not None:
+            p.add_argument("--ours", required=ours, help="我们：视频" + ("" if ours else "、静帧目录、一张图；不给就让 app 现出静帧"))
+            p.add_argument("--ref-start", type=float, default=0.0, help="歌曲第 0 秒对应原片第几秒")
+            p.add_argument("--ours-start", type=float, help="我们那支视频的第 0 秒是歌曲第几秒（默认 config.ts 的 VIDEO_START）")
+        if ours is False:
+            p.add_argument("--query", help="传给 app 的网址参数，如 swap=…")
+            p.add_argument("--only", help="app 只画这些条目")
+            p.add_argument("--samples", type=int, default=4, help="app 每帧采几次（运动模糊）")
+        if span:
+            p.add_argument("--from", dest="from_", type=float, help=f"从{span}第几秒")
+            p.add_argument("--to", type=float, help=f"到{span}第几秒")
+        if sheet_:
+            p.add_argument("--box", help="只看这一块：左,上,右,下（原片像素）")
+            p.add_argument("--gain", type=float, default=1.0, help="整体乘几倍")
+            p.add_argument("--gamma", type=float, default=1.0, help="小于 1 提亮暗部，如 0.6")
+            p.add_argument("--chan", choices=["r", "g", "b", "l"], help="单看红、绿、蓝通道或亮度")
+            p.add_argument("--ruler", action="store_true", help="画坐标刻度")
+            p.add_argument("--cols", type=int, help="一行几格")
+            p.add_argument("--rows", type=int, help="一页几行")
+            p.add_argument("--width", type=int, help=f"一格多宽（默认一页 {SHEET} 宽平分）")
+            p.add_argument("--shots", help="帧段写 shots 时用哪份切点表")
+        p.add_argument("-o", "--out", help="写到哪")
+        return p
+
+    p = add("pull", cmd_pull, "整片（或一段）解成原尺寸逐帧图", span="原片")
+    p.add_argument("--name", help="refs/ 下的目录名，默认用文件名")
+    p.add_argument("--png", action="store_true", help="存 PNG（无损，大六倍左右）")
+    add("shots", cmd_shots, "切点表，和每个切点之后画面几帧稳下来", span="原片")
+    p = add("look", cmd_look, "几帧排成大图：裁、提亮、单通道、刻度", sheet_=True)
+    p.add_argument("frames", nargs="?", help="帧段：470、470:490:4、19.6s:20.4s、shots、cuts:40s:60s；给一张图时不用写")
+    p.add_argument("--pt", action="append", help="打印这个点（x,y，原片像素）每一帧的颜色，可重复")
+    p = add("pair", cmd_pair, "同一刻的原片和我们并排", ours=False, sheet_=True)
+    p.add_argument("frames", nargs="?", help="帧段（原片的）；原片给一张图时不用写")
+    p.add_argument("--side", action="store_true", help="左右放（默认上下）")
+    p.add_argument("--diff", action="store_true", help="再加一格亮度差")
+    p = add("motion", cmd_motion, "逐段比镜头里动了多少", ours=True, span="歌曲")
+    p.add_argument("--bar", type=float, default=1.6, help="几秒一段（一小节的长度），默认 1.6")
+    p.add_argument("--seg", action="append", help="自己分段：名字:起:长（歌曲秒），可重复")
+    p.add_argument("--step", type=int, default=1, help="隔几次一比：两边都一拍二时用 2")
+    p.add_argument("--cut", type=float, default=25.0, help="一帧变化超过它算切点，不进均值")
+    p.add_argument("--flow", action="store_true", help="再量光流（动了多远）")
+    p = add("video", cmd_video, "带声音的左右并排视频", ours=True, span="歌曲")
+    p.add_argument("--loops", type=int, default=3, help="原速放几遍")
+    p.add_argument("--slow", type=float, default=4, help="最后再慢放几倍一遍（0 不要）")
+    p.add_argument("--fps", type=float, help="出片帧率（默认原片的，每一帧都对得上）")
+    p.add_argument("--width", type=int, default=960, help="每边多宽")
+    p.add_argument("--sound", choices=["ref", "ours", "none"], default="ref", help="用哪边的声音")
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    cli(main)

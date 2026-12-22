@@ -15,19 +15,19 @@ description: 对照复刻参考视频里的镜头 / 效果，做到单帧像、�
 
 ## 步骤（工具在引擎或项目根目录运行）
 
-1. **抽原片**：`python tools/refmatch.py frames 参考.mp4 --from a --to b --fps 5 --cols 6 -o out/refmatch/<名>_ref.jpg` 看联系表、分镜头；`grab --t t1,t2 -o …` 存全分辨率帧放大看
+1. **抽原片**：`python tools/ref.py pull 参考.mp4` 解成原尺寸逐帧图（`refs/<名>/frames/`，文件名就是帧号），`python tools/ref.py shots 参考.mp4` 出切点表、分镜头；`python tools/ref.py look 参考.mp4 470:476 --box … --gamma 0.6` 放大看细节
 2. **量规格**，写进 findings.md：
-   - 颜色 `refmatch.py sample 参考.mp4 --t t --pt x,y --box x0,y0,x1,y1`；主体占比、字高、位置、每个动作的时间点
-   - 切点表 `python tools/qa/seams.py 参考.mp4 --from a --to b -o out/refmatch/<名>_seams`：在哪切、怎么接（锚点、运动、亮度、色调）
-   - 运动量 `refmatch.py motion 参考.mp4 --ref-start 0 --ours 参考.mp4 --from a --to b -o …`：原片每小节的镜内变化（均值、去掉切点；原片一拍二时加 `--step 2`）
+   - 颜色 `ref.py look 参考.mp4 帧段 --pt x,y`，位置和大小加 `--ruler` 读刻度；主体占比、字高、位置、每个动作的时间点
+   - 切点表 `python tools/qa/seams.py 参考.mp4 --from a --to b -o out/ref/<名>_seams`：在哪切、怎么接（锚点、运动、亮度、色调）
+   - 运动量 `ref.py motion 参考.mp4 --ours 参考.mp4 --from a --to b`：原片每小节的镜内变化（均值、去掉切点；原片一拍二时加 `--step 2`）
 3. **原声**：`python tools/grid_song.py 参考.mp4 --bpm <作者公布的速度> -o refs/<名>`（refs/ 不进仓库），渲染加 `--song refs/<名>`，预览 `?song=refs/<名>`
 4. **先出连续粗分镜**：整段镜头排进时间线（`timeline.ts`），转场、切点、主体大小、运动是真的，细节占位；配原声渲出来 `bun scripts/render.ts animatic --song refs/<名> …`，自己连着看一遍 + 跑 seams，**停下给人看**，结构定了再精做
 5. **精做，三样对照**（渲整段 `render-par.ts … --song refs/<名>`）：
-   - 单帧像：`refmatch.py sheet 参考.mp4 --ref-start a --t … --ours 我们.mp4`，8–12 个时刻逐格写差距（构图和主体占比、大小、颜色、纹理密度、亮度、动作阶段）
-   - 连贯：`seams.py 我们.mp4 --ref 参考.mp4 --ref-start a`（两边切点逐个比，列出参考有我们没有的）；`refmatch.py sheet --cuts --from … --to …`（切点前后四帧）
-   - 运动量：`refmatch.py motion`（每段 引擎/原片 在 0.7–1.4）；`refmatch.py strip --t …`（连续 8 帧：原片每帧在长、在变的，我们也要变）
+   - 单帧像：`ref.py pair 参考.mp4 帧段 --ref-start a --ours 我们.mp4`，8–12 个时刻逐格写差距（构图和主体占比、大小、颜色、纹理密度、亮度、动作阶段）
+   - 连贯：`seams.py 我们.mp4 --ref 参考.mp4 --ref-start a`（两边切点逐个比，列出参考有我们没有的）；`ref.py pair 参考.mp4 cuts --ours 我们.mp4`（每个切点前后四帧）
+   - 运动量：`ref.py motion 参考.mp4 --ours 我们.mp4`（每段 引擎/原片 在 0.7–1.4）；`ref.py pair 参考.mp4 288:295 --ours 我们.mp4`（连续 8 帧：原片每帧在长、在变的，我们也要变）
 6. **改 → 再渲 → 再对照**，直到三样都过
-7. **最后带音乐、原速、从头到尾连着看**：`refmatch.py video 参考.mp4 --ref-start a --ours 我们.mp4 --loops 1 --slow 0` 左右对照一遍，再单独看自己的一遍；独立评审的简报写上参考片，让评委逐段对照原片（文字运动、转场、画面密度），过了再给人
+7. **最后带音乐、原速、从头到尾连着看**：`ref.py video 参考.mp4 --ref-start a --ours 我们.mp4 --loops 1 --slow 0` 左右对照一遍，再单独看自己的一遍；独立评审的简报写上参考片，让评委逐段对照原片（文字运动、转场、画面密度），过了再给人
 
 ## 常见差距
 

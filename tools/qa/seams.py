@@ -35,14 +35,22 @@ WIN = 6                # 前后各看几帧（30 fps 时 0.2 s）
 
 
 # ---------------------------------------------------------------- 切点
+def histogram(gray: np.ndarray) -> np.ndarray:
+    """一帧灰度的直方图（32 档，和为 1）。"""
+    return np.histogram(gray, bins=32, range=(0, 256))[0] / gray.size
+
+
 def find_events(gray: np.ndarray, fps: float, thr: float = 18, ratio: float = 2.5) -> list[tuple[int, int]]:
     """切点 / 快速转场：帧差高于 thr 且高于附近 1 秒中位数的 ratio 倍，或灰度直方图突变。返回 [(k0, k1)]：
     帧 k0 是变化前最后一帧，k1 + 1 是变化后第一帧。连续几帧都在变（k1 > k0）就是转场。"""
-    d = frame_diff(gray)
+    return events(frame_diff(gray), np.stack([histogram(g) for g in gray]), fps, thr, ratio) if len(gray) > 1 else []
+
+
+def events(d: np.ndarray, h: np.ndarray, fps: float, thr: float = 18, ratio: float = 2.5) -> list[tuple[int, int]]:
+    """find_events 的判断部分：d 是相邻帧的平均差（0–255，比帧数少一个），h 是每帧的直方图。"""
     if len(d) == 0:
         return []
     local = median_filter(d, size=max(3, int(fps) | 1), mode="nearest")
-    h = np.stack([np.histogram(g, bins=32, range=(0, 256))[0] / g.size for g in gray])
     hd = 0.5 * np.abs(np.diff(h, axis=0)).sum(axis=1)          # 0..1，相邻帧直方图差
     flag = ((d > thr) & (d > ratio * local + 2)) | ((hd > 0.35) & (d > 12))
     ev, k = [], 0

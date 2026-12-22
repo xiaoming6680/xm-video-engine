@@ -70,13 +70,12 @@ def shared_dir() -> str | None:
 
 
 def find_bun() -> str:
-    """bun：PATH、~/.bun，或 npm 装的（Windows 上是 .cmd，要用完整路径才启动得了；商店版 Python 看不到 AppData/Roaming）。"""
-    for c in (shutil.which("bun"), shutil.which("bun.cmd")):
-        if c:
-            return c
-    for c in (Path.home() / ".bun/bin/bun.exe", Path(os.environ.get("APPDATA", "")) / "npm/bun.cmd"):
-        if c.exists():
-            return str(c)
+    """bun：PATH、~/.bun，或 npm 装的。都没有就返回 "bun"，启动时会抛 FileNotFoundError：
+    Windows 上用 py / python 入口（商店版、Python 安装管理器）启动的 Python 看不到 npm 目录，直接用 python.exe 的完整路径跑就看得到。"""
+    for c in (shutil.which("bun"), shutil.which("bun.cmd"), Path.home() / ".bun/bin/bun.exe", Path(os.environ.get("APPDATA", "")) / "npm/bun.cmd"):
+        if c and Path(c).exists():
+            exe = Path(c).parent / "node_modules/bun/bin/bun.exe"      # npm 的 .cmd 只是个壳，经过它时参数里的 & 会被当成两条命令
+            return str(exe if exe.exists() else c)
     return "bun"
 
 

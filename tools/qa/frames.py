@@ -4,7 +4,7 @@
   im = frame_at("片.mp4", 120)                     # 第 120 帧（帧号从 0 数），RGB uint8 (h, w, 3)，原尺寸
   ims = frames_at("片.mp4", [3, 40, 41], (640, 360))   # 一批帧，按给的顺序
   for im in iter_frames("片.mp4", 100, 200, (320, 180), "gray"): …     # 第 100–199 帧，一帧不漏，边解边用，整片也不占内存
-  a = decode("片.mp4", 12.0, 2.0, fps=30)          # 按时间取：12 秒起 2 秒，每 1/30 秒看一眼屏幕上是什么
+  a = decode("片.mp4", 12.0, 2.0, fps=30)          # 按时间取：12 秒起 2 秒，每 1/30 秒看一眼屏幕上是什么；watch(片, 时刻列表) 是边解边给的版本
   n = extract("片.mp4", 目录)                       # 存成图片；序列帧目录用 begin_sequence / finish_sequence 换新，不误删别人的图
 
 统一之前踩过的坑：
@@ -215,22 +215,25 @@ def frame_at(path, n: int, size: tuple[int, int] | None = None, fmt: str = "rgb2
     return frames_at(path, [n], size, fmt)[0]
 
 
+def watch(path, times, size: tuple[int, int] | None = None, fmt: str = "rgb24") -> Iterator[np.ndarray]:
+    """按给的时刻（秒，从小到大）一个个看屏幕上是哪一帧，边解边给；同一帧被看到几次就给几次，片尾之后停。"""
+    v = video(path)
+    want = [v.index(t) for t in times]
+    gaps = {b - a for a, b in zip(want, want[1:])}
+    step = max(1, gaps.pop()) if len(gaps) == 1 else 1      # 60 帧按 30 看：隔一帧解一帧就够
+    k = 0
+    for i, im in enumerate(iter_frames(path, want[0], want[-1] + 1, size, fmt, step) if want else ()):
+        while k < len(want) and want[k] == want[0] + i * step:
+            yield im
+            k += 1
+
+
 def decode(path, start: float, dur: float, fps: float | None = 30, size: tuple[int, int] = (DIFF_W, DIFF_H), gray: bool = True) -> np.ndarray:
     """按时间取 [start, start + dur)：每 1/fps 秒看一次屏幕上是哪一帧，灰度 (n, h, w) 或 RGB (n, h, w, 3)，uint8；片尾之后的不给。
     fps=None 是片子自己的每一帧。"""
-    v, fmt, start = video(path), "gray" if gray else "rgb24", max(0.0, start)
-    if fps is None:
-        want = list(range(*v.span(start, start + dur)))
-    else:
-        want = [v.index(start + k / fps) for k in range(max(0, round(dur * fps)))]
-    gaps = {b - a for a, b in zip(want, want[1:])}
-    step = max(1, gaps.pop()) if len(gaps) == 1 else 1      # 60 帧按 30 看：隔一帧解一帧就够
-    out, k = [], 0
-    if want:
-        for i, im in enumerate(iter_frames(path, want[0], want[-1] + 1, size, fmt, step)):
-            while k < len(want) and want[k] == want[0] + i * step:
-                out.append(im)
-                k += 1
+    v, start = video(path), max(0.0, start)
+    times = [v.time(n) for n in range(*v.span(start, start + dur))] if fps is None else [start + k / fps for k in range(max(0, round(dur * fps)))]
+    out = list(watch(path, times, size, "gray" if gray else "rgb24"))
     w, h = size
     return np.stack(out) if out else np.zeros((0, h, w) if gray else (0, h, w, 3), np.uint8)
 
@@ -289,13 +292,13 @@ def imwrite(path, img: np.ndarray, quality: int = 95) -> Path:
 
 def extract(path, out: Path, first: int = 0, last: int | None = None, number: int = 0, fps: float | None = None, width: int | None = None, png: bool = False) -> int:
     """[first, last) 帧存成 out/00000.jpg …（从 number 编号，png=True 存带透明的 PNG），返回张数。
-    fps：改成这个帧率，每个时刻取屏幕上正显示的那一帧；帧率不恒定的片子不给也会补成恒定的。"""
+    fps：改成这个帧率，每个时刻取屏幕上正显示的那一帧；省略就是片子里有几帧存几帧。"""
     v = video(path)
     w, h = v.fit(width) if width else (v.width, v.height)
     rgb = "out_range=full,format=rgba" if png else "out_color_matrix=bt601:out_range=full,format=yuvj444p"   # JPG 固定是 BT.601、全范围
     vf = [f"select=gte(n\\,{first})"] if first and not v.seekable else []
-    if fps or v.stamps is not None:
-        vf += ["setpts=PTS-STARTPTS", f"fps={fps or v.fps}:round=up"]
+    if fps:
+        vf += ["setpts=PTS-STARTPTS", f"fps={fps}:round=up"]
     vf.append(f"scale={w}:{h}:flags=lanczos+accurate_rnd+full_chroma_int:in_color_matrix={v.matrix}:{rgb}")
     many = [] if last is None else ["-frames:v", str(round((last - first) * (fps or v.fps) / v.fps))]
     out.mkdir(parents=True, exist_ok=True)
@@ -343,8 +346,9 @@ def _registered(d: Path) -> list[Path]:
 
 
 # ---------------------------------------------------------------- 标字和拼图
+@lru_cache(maxsize=32)
 def font(px: int):
-    """标注用的字体（要有中文）。"""
+    """标注用的字体（要有中文）。读一次字体文件要几十毫秒，同一个字号留着用。"""
     from PIL import ImageFont
     for f in (Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/msyh.ttc", Path("/System/Library/Fonts/PingFang.ttc"),
               Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")):
