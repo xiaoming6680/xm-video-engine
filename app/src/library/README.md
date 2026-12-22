@@ -49,6 +49,7 @@
 | `kit/textfx.ts` | 环形字、路径字、贴纸字、叠层挤出字、裂纹字；综艺花字（五层字、单字弹出、砸入余振、爆炸框） | `?caption` · 复刻配方，花字照 mg-styles-15 |
 | `kit/typewarp.ts` | 海报字的变形和进出：像素拉丝 `streak`、长弯 + 宽带错位 `bendTear`（字仍读得出；细碎撕裂是反例）、进场 `arrive`（横拉竖压 → 停留放大 → 两张拉丝飞行 → 压扁落位） | `?ref=typewarp` · If The Sun Burns Out |
 | `kit/termhud.ts` | 叙事 HUD（号牌、旁白框、监控面板、终端弹窗）；FUI（三档亮度、乱码解码、辉光黑晕字、重击关快门） | `?caption` · 复刻配方，FUI 照 mg-styles-15 |
+| `kit/glyphs.ts` | 代码画的字形：拉宽的像素字（自动补齐行宽）、像素字、直线切角的哥特体、圆角宽体；`mix` 按代号给每个字挑字体 | `?textanim` |
 | `kit/lyrics-kit.ts` | 英文逐词 + 中文逐字的歌词排版、鼓点推镜、星芒 | — |
 | `engine/ascii.ts` | 字符画（按亮度换字符，彩色 / 单色荧光） | `?ref=crash` · 复刻配方 |
 | `kit/glyphfield.ts` | 字符粒子：几千个字在 3D 里飞散 / 汇聚 | `?ref=boot` · 复刻配方 |
