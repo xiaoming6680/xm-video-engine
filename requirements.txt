@@ -1,0 +1,30 @@
+# analysis/ 和 tools/ 用到的 Python 包：pip install -r requirements.txt。用 Python 3.10–3.13 最省事：3.14 的 Windows 上 audio-separator 依赖的
+# diffq-fixed 没有现成的轮子，要装 C++ 编译器（引擎用不到它，分离脚本会顶替掉；也可以 pip install --no-deps audio-separator 再自己补其余依赖）。
+# 不在这里的：配音（tts/setup_tts.py）、配乐音效（tools/audio/setup_audio.py）、段落草稿（analysis/setup_structure.py）各装各的独立环境；
+# Blender 脚本用 Blender 自带的 Python。ffmpeg 不是 Python 包，另外装。
+# 版本只写下限。2026-12 在 Windows 11、Python 3.14 上跑通的是 numpy 2.5.2、scipy 1.18.1、opencv 5.0.0、Pillow 12.3.0、matplotlib 3.11.1、
+# soundfile 0.14.0、librosa 1.0.0、numba 0.67.0、torch 2.11.0、audio-separator 0.47.0、pypinyin 0.55.0、fonttools 4.64.0。
+
+# 看片、检查、抽帧、对照、出图（tools/）
+numpy>=2.0
+scipy>=1.13
+opencv-python-headless>=4.10
+Pillow>=10.1
+matplotlib>=3.8
+
+# 分析歌（analysis/run.py）：分离、节拍、逐词歌词。有 NVIDIA 显卡先装 CUDA 版的 torch，会快很多：
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+soundfile>=0.12
+librosa>=0.10
+numba>=0.60
+torch>=2.3
+torchaudio>=2.3
+audio-separator[cpu]>=0.30
+pypinyin>=0.50
+
+# 裁中文字体（analysis/make_fonts_zh.py）、字体对比图里标缺字（tools/font_sheet.py）
+fonttools>=4.50
+
+# 抠图、拆层、Roto 才要（tools/assets/layers.py、cutout.py，tools/roto.py 的 SAM 2.1），第一次用会下载模型：pip install transformers huggingface_hub
+#   transformers>=5.0
+#   huggingface_hub>=0.34
