@@ -311,6 +311,36 @@ class RhythmTest(unittest.TestCase):
         self.assertAlmostEqual(r["held"], 2 / 3, delta=0.05)
         self.assertEqual(set(r["holds"]), {2})
 
+    def test_24_fps_is_not_counted_as_30(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        # 4 s at 24 fps, black and white swapping every half second: 7 cuts, nothing else moves
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:r=24:d=4", "-vf", "geq=lum='if(mod(floor(T*2),2),235,16)':cb=128:cr=128",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(d / "v.mp4")], check=True)
+        import review
+        r = review.rhythm(d / "v.mp4")
+        self.assertAlmostEqual(r["seconds"], 95 / 24, delta=0.01)                         # not 95 / 30
+        self.assertAlmostEqual(r["cuts_per_s"], 7 / (95 / 24), delta=0.02)
+
+
+class OnionTest(unittest.TestCase):
+    """review.py onion --mode max：一个小方块匀速横移，走过的路整条留下；--ref 把参考片同一段放在上面。"""
+
+    def test_long_exposure(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30:d=1", "-f", "lavfi", "-i", "color=c=white:s=30x30:r=30:d=1",
+                        "-filter_complex", "[0][1]overlay=x='100+n*12':y=160", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(d / "片.mp4")], check=True)
+        r = subprocess.run([sys.executable, str(Path(__file__).parent / "review.py"), "片.mp4", "onion", "0", "0.9", "--mode", "max", "--ref", "片.mp4"], cwd=d,
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        from frames import imread
+        im = imread(d / "out/qa/片_max_0-0.9.jpg")[..., 1]
+        self.assertEqual(im.shape, (540 * 2 + 4, 960))                                      # the reference above, ours below
+        path = im[544 + int(175 * 1.5), int(120 * 1.5):int(430 * 1.5)]                        # steps of 12 px with a 30 px box: no gaps
+        self.assertGreater(path.min(), 200)
+        self.assertLess(im[544 + 60].max(), 40)
+
 
 if __name__ == "__main__":
     unittest.main()
