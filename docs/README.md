@@ -109,7 +109,8 @@
 
 | 想要的效果 | 合适的技术 | 引擎里现成的（可选） |
 |---|---|---|
-| 排版、字的动画、卡片、UI、MG | Canvas 2D、HTML/CSS、SVG | `engine/textanim.ts`、`engine/layers.ts` 的 `Comp` |
+| 歌词、片名、字的动画 | Canvas 2D 逐字画 | 先读[文字动法](文字动法.md)：`engine/textmoves.ts`（成品动法）、`engine/textanim.ts`（底下的零件） |
+| 卡片、UI、MG | Canvas 2D、HTML/CSS、SVG | `engine/layers.ts` 的 `Comp` |
 | 描边生长、路径动画、Logo、图标 | SVG / Canvas 路径 | `engine/shape.ts`、`engine/arrival.ts` + 效果 `reveal` |
 | 手绘、像素、拼贴、逐张换画 | Canvas 2D 小画布、低帧率步进 | `engine/swap.ts`、图层的 `fps`；效果库的 tegaki、paper |
 | 发光、水面、折射、颗粒、程序化背景、光线步进 | GLSL / WebGPU 着色器 | `FSPass`（`engine/gl.ts`）、`engine/effects.ts`、200 个 WebGPU 着色器 |
@@ -122,7 +123,7 @@
 | 粒子：火花、尘、雪、字散开 | 实例化的 three.js 点 | `engine/particles.ts`（当 three 图层用，跟合成摄像机） |
 | 复古后期：CRT、VHS、故障、网点、调色 | 后期着色器 | `engine/post.ts` 的参数（默认全关），取值见[复刻配方](复刻配方.md) |
 | 照着参考片复刻一个镜头 | 逐帧对照 | [复刻配方](复刻配方.md)、`tools/refmatch.py`、技能 `mv-refmatch` |
-| 选字体 | 出对比图 | `tools/font_sheet.py` |
+| 选字体、一个词混几种字 | 出对比图；按代号逐字挑字体 | `tools/font_sheet.py`；`library/kit/glyphs.ts` 的 `mix` |
 
 `app/` 怎么写场景、怎么预览：[场景渲染](场景渲染.md)。
 
@@ -136,6 +137,21 @@
 4. 用论文的代码前看许可证：很多是非商用，本引擎是 GPL，不能随便拷进来
 5. 做出来好用、又不替画面做决定的，可以回流到上面的技术栈对照或效果库，写明出处
 
+### 动态文字
+
+歌词和片名常常是 MV 里动得最多的东西，动得好不好，一眼就看得出来。动手之前先读[文字动法](文字动法.md)（规律、每种动法什么时候用、怎么写），别凭印象写淡入上移、逐字弹跳、随机乱码。示例 `?textanim`。
+
+| 想做 | 用 |
+|---|---|
+| 主词进场：散开归位、砸下来、一个个数出来 | `engine/textmoves.ts` 的 `scatter`、`slam`、`step` |
+| 中文短句进场：换位滑入、各闪各的 | `cross`、`flick` |
+| 副词和小字：进二退一、轮流亮、直接到 | `type`、`swap`、`pop`，加 `slide` 整行滑回来 |
+| 停留、离场 | `idle`；`drop`、`stretch`、`untype`、`burn`、`cut` |
+| 按人声逐词进场 | `at: sung(lyrics.lines[n].words)` |
+| 同一个词框里框外两种样子 | `lens` |
+| 一个词混几种字体字重，像素字、哥特体 | `TextStyle.fonts`、`'字体名@字重'`，`library/kit/glyphs.ts` |
+| 字旁边的方框、取景括号、引线、条形图、读数、条码 | `library/kit/marks.ts` |
+
 ### AE 式零件（可选）
 
 画画的一种办法，不是器官，用不用随你。app 里像 AE 的一套，说明在[场景渲染](场景渲染.md)「动作」一节和各文件开头，示例在预览网址后加参数。
@@ -144,7 +160,7 @@
 |---|---|
 | 关键帧和 AE 式缓动；预览里按 `g` 直接拖关键帧，存下来导出照它渲 | `engine/anim.ts` 的 `K` / `ae()`，`engine/tracks.ts` 的 `kfe`，示例 `?ease` |
 | 整段冻结、慢放、倒放 | 时间线条目的 `remap` |
-| 按字范围打动画、竖排、沿路径排字、字里填图案 | `engine/textanim.ts`，示例 `?textanim`、`?typeset` |
+| 自己编文字动画：按字的范围打帧、错峰、抖动、换字、空心，竖排、沿路径排字、字里填图案 | `engine/textanim.ts`，示例 `?textanim`、`?typeset` |
 | 线稿描出、按笔顺写字、光一档一档亮开、擦掉；几张关键图换张 | `engine/arrival.ts` + 效果 `reveal`、`engine/swap.ts`，示例 `?reveal` |
 | 描边生长、虚线、重复器、路径抖动和变形 | `engine/shape.ts`，示例 `?shape` |
 | 混合模式、轨道遮罩、预合成 | `engine/gl.ts` 的 `Compositor`、`engine/precomp.ts`，示例 `?blend` |
