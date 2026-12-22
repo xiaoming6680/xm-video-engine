@@ -117,6 +117,7 @@
 | 轻量 3D、摄像机运动、3D 字、导入模型 | three.js | `engine/world.ts`、`engine/space.ts`、`engine/model.ts` |
 | 重 3D、真实材质、光追、角色 | Blender 出序列帧 | `tools/blender/`（[说明](../tools/blender/README.md)），序列帧进 app 用 `engine/plate.ts` |
 | 灯跟着音乐亮灭、换颜色，不重渲 | Blender 分灯光组渲，合成时每组随时间给亮度和颜色 | 镜头表的 `groups` + `engine/plate.ts` 的 `PlateSet`，示例 `?relight` |
+| 照着参考画面定三维机位 | 拿形状已知的东西当标尺，最小二乘反解 | `tools/blender/camfit.py`（怎么读点在文件开头） |
 | 贴图、背景、角色图 | 生图 | `tools/codex_gen.py`；抠图、拆层 `tools/assets/` |
 | 实拍、视频素材 | 抽帧当图层 | `tools/footage.py` + 图层的 `footage` |
 | 跟踪、稳定、抠主体、变速补帧 | OpenCV 光流 / 单应、SAM 2.1 | `tools/track.py`（点、平面、稳定）+ `engine/track.ts`、`tools/roto.py`、`tools/retime.py`（有 CUDA 用 `tools/retime_gpu.py`，快一个数量级、遮挡处不出黑斑）；绿幕用效果 `chromaKey` |

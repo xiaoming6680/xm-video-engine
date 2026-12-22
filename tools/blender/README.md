@@ -8,6 +8,7 @@ Blender 渲序列帧：可以直接成片（`tools/frames_to_video.py`），也�
 | `lib/` | 镜头表里用的函数，`import lib` 就全有：渲染设置、材质、几何、灯、环境光、相机、关键帧、缓动。每个文件管一样，目录在 `lib/__init__.py` 开头 |
 | `shots_example.py` | 示例镜头 `drop`：软糖字母落在球阵上 |
 | `shots_lights_example.py` | 分灯光组的示例镜头 `stage`，app 里用 `?relight` 看合成时调灯 |
+| `camfit.py` | 由参考画面反解机位：给出标尺上几个点每帧在画面里的位置，算出镜头在哪、朝哪、焦距多少，再把线框叠回去核对（普通 Python） |
 | `toon.py`、`shots_toon_example.py` | 漫画墨线和网点、粗字块，可选 |
 | `verify_frames.py` | 两组序列帧比对，抓连续渲染偶发的整段变黑（普通 Python） |
 | `cam_project.py` | 按渲染的相机（`cam.json`）把 3D 点投到画面上：每帧的屏幕位置和视半径，`--check` 在序列帧上画绿圈核对（普通 Python） |

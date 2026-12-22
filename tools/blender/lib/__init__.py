@@ -9,7 +9,7 @@
   shapes       几何：带倒角的盒子、圆柱、圆角板、字、软管、无缝背景
   lights       灯、只给反射看的卡片、可控落影
   worlds       环境光：纯色、影棚天空、只给反射看的灯带
-  cameras      相机、朝向、视角，世界点投到画面上
+  cameras      相机、朝向、视角，世界点投到画面上，读反解出来的机位（cam_file）
   keyframes    整段一次写进关键帧，节点插槽按帧换值、随时间走
   ease         缓动、分段插值、带种子的随机
   color        十六进制颜色 → 线性
@@ -26,7 +26,7 @@ try:
 except ImportError:
     pass  # 普通 Python 里没有 bpy，只有上面几个和 plan 能用；单元测试就是这样测它们的
 else:
-    from .cameras import cam_quat, camera, hand, look_at, project, vfov
+    from .cameras import cam_file, cam_quat, camera, hand, look_at, project, vfov
     from .comp import TONE, set_exposure, tone_compositor
     from .keyframes import bake, drive_time, held_keys
     from .lightgroups import assign_groups, group_outputs

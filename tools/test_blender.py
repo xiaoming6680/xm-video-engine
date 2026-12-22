@@ -180,6 +180,11 @@ def slide(S, t):
     return {**front(S, t), 'objs': {'b': {'loc': ((t - 0.05) * 24, 0, 0)}}}
 
 
+def follow(S, t):
+    """机位从文件里来（tools/blender/camfit.py 的输出）。"""
+    return {'cam': {**lib.cam_file('ref_cam.json')(t), 'focus': 5.0}}
+
+
 def shot(build, at, groups=None, **render):
     return lambda P: dict(t0=0.0, t1=0.05, fps=60, res=(96, 54), build=build, at=at, groups=groups, whole=True, render={**LOW, **render})
 
@@ -192,6 +197,7 @@ SHOTS = {
     'typo': shot(room, orbit, {'key': ['kye']}),
     'slide': shot(ball, slide, linear=True, transparent=True),
     'deep': shot(slab, near),
+    'follow': shot(slab, follow),
     **{'pane_' + k: shot(pane, front, transparent=True, glass=True, linear=k == 'linear', samples=64) for k in ('linear', 'khronos')},
     **{'edge_' + v.split()[0]: shot(slab, front, view=v, transparent=True, samples=64) for v in ('Khronos PBR Neutral', 'AgX', 'Filmic', 'Standard')},
 }
@@ -315,6 +321,18 @@ class Render(unittest.TestCase):
         self.assertEqual((sharp[0, 0, 3], sharp[27, 48, 3]), (0.0, 1.0))
         half = lambda i: ((i[..., 3] > 0.05) & (i[..., 3] < 0.95)).sum()  # noqa: E731  半透明的像素：虚边越宽越多
         self.assertGreater(half(soft), 5 * half(sharp))
+
+    def test_camera_from_a_file(self):
+        """camfit.py 写的机位原样变成镜头的机位：每帧的位置、朝向、焦距和文件里的一样。"""
+        unit = lambda q: (np.array(q) / np.linalg.norm(q)).tolist()  # noqa: E731
+        rows = [{"f": k, "p": [k * 0.5, -6.0, 1.0 + k], "q": unit([1, 0.1 * k, 0, 1]), "lens": 30.0 + k} for k in range(4)]
+        (self.root / "ref_cam.json").write_text(json.dumps({"fps": 60, "first": 0, "frames": rows}), encoding="utf-8")
+        self.render("follow", "--camjson")
+        got = {r["f"]: r for r in json.loads((self.seq("follow") / "cam.json").read_text(encoding="utf-8"))["frames"]}
+        for r in rows:
+            np.testing.assert_allclose(got[r["f"]]["p"], r["p"], atol=1e-4)
+            np.testing.assert_allclose(np.abs(np.dot(got[r["f"]]["q"], r["q"])), 1.0, atol=1e-5)
+            self.assertAlmostEqual(got[r["f"]]["lens"], r["lens"], places=3)
 
     def test_mistakes_stop_with_a_message(self):
         r = self.render("typo", ok=False)
