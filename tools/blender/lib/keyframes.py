@@ -35,7 +35,7 @@ def held_keys(sock, keys):
     """材质 / world 节点插槽的值按帧换：keys = [(帧, 值), …]（值是数，或颜色这类一组数），每个值从那一帧前半帧起保持
     （CONSTANT），整段快门看到同一个值，下一个关键帧之前不变。帧号用镜头的 fps（lib.frame_of(t, fps)）。
     坑：Blender 5 给节点插槽 keyframe_insert 时不认 preferences.edit.keyframe_new_interpolation_type（clear_scene 设的
-    LINEAR 也没用），插出来是 Bezier——值从第 0 帧起就在慢慢往下一个关键帧滑（金杯反射的天空提前好几秒变暗）。
+    LINEAR 也没用），插出来是 Bezier：值从第 0 帧起就在慢慢往下一个关键帧滑（该在切点才暗的反光，提前好几秒就开始变暗）。
     所以插完要到 action 的 F 曲线上把插值改成 CONSTANT：5.x 是分层 action（layers → strips → channelbags → fcurves），
     旧版是 action.fcurves。"""
     for f, v in keys:
