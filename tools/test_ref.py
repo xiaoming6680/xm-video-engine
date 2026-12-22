@@ -105,38 +105,65 @@ class PairTest(RefTest):
         self.assertEqual([int(im[70, x, 1]) for x in (80, 240, 400)], [60, 90, 60])      # 差 30，画成两倍
         self.assertIn("这里没有 app", self.run_tool("pair", numbered(self.d / "a.mp4"), "3", ok=False))
 
-    def test_app_stills(self):
-        """不给 --ours：让 app 出静帧，两个网址参数都要原样传到；这个 Python 找不到 bun 时给出能照抄的下一步。"""
-        a = numbered(self.d / "a.mp4", "24")
+    def app(self, code=0, draw=True):
+        """假装这里有 app：记下 bun 每次收到的参数和时刻，按要的时刻各写一张图。"""
         (self.d / "app/scripts").mkdir(parents=True)
         (self.d / "app/scripts/render.ts").write_text("", encoding="utf-8")
-        self.addCleanup(setattr, R, "ROOT", R.ROOT)
-        self.addCleanup(setattr, R, "find_bun", R.find_bun)
+        for obj, name in ((R, "ROOT"), (R, "find_bun"), (R.subprocess, "run")):
+            self.addCleanup(setattr, obj, name, getattr(obj, name))
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.d)
-        R.ROOT, calls = self.d, []
-        opts = SimpleNamespace(ours=None, query="swap=a:b", only=None, samples=2, ours_start=None)
+        real, calls = subprocess.run, []
 
         def fake(cmd, **kw):
             if cmd[0] != "bun.exe":
                 return real(cmd, **kw)
-            calls.append(cmd)
-            for t in cmd[cmd.index("--t") + 1].split(","):
-                imwrite(Path(cmd[cmd.index("--out") + 1]) / f"f_{float(t):07.2f}.png", np.full((H, W, 3), 50, np.uint8))
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-        self.addCleanup(setattr, R.subprocess, "run", subprocess.run)
-        real, R.subprocess.run, R.find_bun = subprocess.run, fake, lambda: "bun.exe"
-        try:
-            with R.our_side(opts, R.Side(a), [0.5, 1.25], "grade=off") as (s, zero):
-                self.assertEqual((zero, [x.shape for x in s.at([0.5, 1.25])]), (0.0, [(H, W, 3)] * 2))
+            times = cmd[cmd.index("--t") + 1] if "--t" in cmd else cmd[2]        # render.ts stills --t 时刻；shot.ts 时刻
+            calls.append((cmd[1:], [float(t) for t in times.split(",")]))
+            for t in calls[-1][1] if draw else ():
+                imwrite(Path(cmd[cmd.index("--out") + 1]) / f"f_{t:07.3f}.png", np.full((H, W, 3), 50, np.uint8))
+            return SimpleNamespace(returncode=code, stdout="", stderr="")
+        R.ROOT, R.find_bun, R.subprocess.run = self.d, lambda: "bun.exe", fake
+        return SimpleNamespace(ours=None, query="swap=a:b", only=None, samples=2, ours_start=None), calls
+
+    def test_app_stills(self):
+        """不给 --ours：让 app 出静帧。时刻、两个网址参数都要传到；正好是切点的时刻不能被截到切点之前。"""
+        opts, calls = self.app()
+        a = R.Side(numbered(self.d / "a.mp4", "24"))
+        cut = 5042 / 24                                                          # 210.0833…：写成四位小数会变小
+        for script, head in (("render.ts", ["scripts/render.ts", "stills", "--t"]), ("shot.ts", ["scripts/shot.ts"])):        # 有 shot.ts 就用它
+            (self.d / "app/scripts" / script).write_text("", encoding="utf-8")
+            with R.our_side(opts, a, [0.5, cut], "grade=off") as (s, zero):
+                self.assertEqual((zero, [x.shape for x in s.at([0.5, cut])]), (0.0, [(H, W, 3)] * 2))
                 tmp = s.path
-        finally:
-            R.subprocess.run = real
-        self.assertEqual(calls[0][calls[0].index("--query") + 1], "swap=a:b&grade=off")
-        self.assertFalse(tmp.exists())
+            self.assertFalse(tmp.exists())
+            cmd, times = calls.pop()
+            self.assertEqual(cmd[:len(head)], head)
+            self.assertTrue(all(0 <= x - t < 1e-3 for x, t in zip(times, (0.5, cut), strict=True)), times)
+            self.assertEqual((cmd[cmd.index("--query") + 1], cmd[cmd.index("--samples") + 1]), ("swap=a:b&grade=off", "2"))
+        with self.assertRaisesRegex(MediaError, "在开头之前"):
+            with R.our_side(opts, a, [-1.0, 0.5]):
+                pass
+
+    def test_app_stills_with_a_broken_scene(self):
+        """某个场景出错，退出码是 1，图照样有：接着比。"""
+        opts, _ = self.app(code=1)
+        with R.our_side(opts, R.Side(numbered(self.d / "a.mp4", "24")), [0.5]) as (s, _):
+            self.assertEqual(len(s.at([0.5])), 1)
+
+    def test_app_draws_nothing(self):
+        opts, _ = self.app(code=1, draw=False)
+        with self.assertRaisesRegex(MediaError, "没出成静帧"):
+            with R.our_side(opts, R.Side(numbered(self.d / "a.mp4", "24")), [0.5]):
+                pass
+
+    def test_no_bun(self):
+        """这个 Python 找不到 bun：给出能照抄的下一步。"""
+        opts, _ = self.app()
+        a = R.Side(numbered(self.d / "a.mp4", "24"))
         R.find_bun = lambda: str(self.d / "没有这个程序")
         with self.assertRaisesRegex(MediaError, r"bash out/ref/stills.sh.*--ungraded"):
-            with R.our_side(opts, R.Side(a), [0.5], "grade=off"):
+            with R.our_side(opts, a, [0.5], "grade=off"):
                 pass
         self.assertIn("'swap=a:b&grade=off'", (self.d / "out/ref/stills.sh").read_text(encoding="utf-8"))
 

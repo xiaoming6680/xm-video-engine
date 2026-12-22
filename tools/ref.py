@@ -226,12 +226,15 @@ def our_start(a) -> float:
 
 
 def app_stills(a, ts: list[float], query: str) -> Path:
-    """让 app 把这些时刻（歌曲秒）出成静帧，返回临时目录（用完由调用的人删）。常驻预览开着时 shot.ts 直接拿图，没开它自己退回 stills。"""
+    """让 app 把这些时刻（歌曲秒）出成静帧，返回临时目录（用完由调用的人删）。有 shot.ts 就用它：常驻预览开着时一张不到一秒，没开它自己退回 stills。"""
     app = ROOT / "app"
     if not (app / "scripts/render.ts").exists():
         raise MediaError("这里没有 app：用 --ours 给一支视频、一个静帧目录或一张图")
+    if min(ts) < -0.01:
+        raise MediaError(f"原片的这一刻是歌曲第 {min(ts):.2f} 秒，在开头之前，app 没有画面：换一段，或者检查 --ref-start")
     q = "&".join(x for x in (a.query, query) if x)
-    cmd = [*(["scripts/shot.ts"] if (app / "scripts/shot.ts").exists() else ["scripts/render.ts", "stills"]), "--t", ",".join(f"{t:.6g}" for t in ts),
+    times = ",".join(f"{max(0.0, t) + 1e-4:.4f}" for t in ts)       # 往后挪 0.1 毫秒：正好是切点的时刻，小数一截断就成了上一个镜头
+    cmd = [*(["scripts/shot.ts", times] if (app / "scripts/shot.ts").exists() else ["scripts/render.ts", "stills", "--t", times]),
            "--samples", str(a.samples), *(["--query", q] if q else []), *(["--only", a.only] if a.only else [])]
     tmp = Path(tempfile.mkdtemp(prefix="ref_"))
     try:
@@ -242,10 +245,10 @@ def app_stills(a, ts: list[float], query: str) -> Path:
         sh.parent.mkdir(parents=True, exist_ok=True)
         sh.write_text(f"cd app && bun {shlex.join(cmd)} --out ../{out}\n", encoding="utf-8", newline="\n")
         raise MediaError(f"这个 Python 找不到 bun。先自己跑 bash {sh.as_posix()}（要出的静帧都写在里面），再加 --ours {out}" + (" --ungraded" if "grade=off" in q else "")) from None
-    if r.returncode or "SCENE ERRORS" in r.stdout + r.stderr:
+    if r.returncode or "SCENE ERRORS" in r.stdout + r.stderr:           # 个别场景出错时图还在（出错的那块是暗红底），接着比
         print((r.stdout + r.stderr)[-3000:], file=sys.stderr)
-    if r.returncode:
-        shutil.rmtree(tmp, ignore_errors=True)
+    if not any(tmp.iterdir()):
+        tmp.rmdir()
         raise MediaError("app 没出成静帧，报错在上面")
     return tmp
 
@@ -575,9 +578,10 @@ def cmd_tone(a) -> None:
     log.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     if a.fit:
         T.write_grades(dst, old)
-        print("还剩明暗对不上的，多半是内容不一样（少了亮的东西、底色不同），曲线补不回来；"
-              + ("颜色只在暗部跟，主体颜色一样的镜头可以加 --color 1 --keys 这几个镜头 --ungraded 重求。" if a.color < 1 else "")
-              + f"\n写好 {dst.as_posix()}（{len(old)} 个镜头）。键要和时间线条目的起始时间（差 2 毫秒以内）或 id 对得上；开着泛光时套上会有出入，再渲一遍加 --graded 复查")
+        if after:
+            print("还剩明暗对不上的，多半是内容不一样（少了亮的东西、底色不同），曲线补不回来。"
+                  + ("颜色只在暗部跟，主体颜色一样的镜头可以加 --color 1 --keys 这几个镜头 --ungraded 重求。" if a.color < 1 else ""))
+        print(f"写好 {dst.as_posix()}（{len(old)} 个镜头）。键要和时间线条目的起始时间（差 2 毫秒以内）或 id 对得上；开着泛光时套上会有出入，再渲一遍加 --graded 复查")
 
 
 def nums(x: np.ndarray) -> list[float]:
