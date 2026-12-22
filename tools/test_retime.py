@@ -64,5 +64,27 @@ class RetimeTest(unittest.TestCase):
         # and it is really blurred: far from the sharp frame
         self.assertLess(psnr(sharp[20:-20, 20:-20], truth[20:-20, 20:-20]), psnr(mb[20:-20, 20:-20], truth[20:-20, 20:-20]) - 3)
 
+
+class RetimeGpuTest(unittest.TestCase):
+    def test_slow_motion_and_other_pictures_survive(self):
+        try:
+            import retime_gpu
+        except ImportError:
+            self.skipTest("没装 PyTorch")
+        big = texture(7, W + 400, H + 100)
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "素材!" / "src"
+            d.mkdir(parents=True)
+            write_seq(d, [cv2.cvtColor(shot(big, 50 + 8 * i), cv2.COLOR_GRAY2BGR) for i in range(4)])
+            retime_gpu.main([str(d), "--speed", "0.5", "--name", "slow"])
+            got = retime.imread(d.parent / "slow" / "00002.jpg", cv2.IMREAD_GRAYSCALE)
+            self.assertGreater(psnr(got[20:-20, 20:-20], shot(big, 54)[20:-20, 20:-20]), 30)
+            mine = d.parent / "照片" / "合影.jpg"
+            retime.imwrite(mine, np.zeros((8, 8, 3), np.uint8))
+            with self.assertRaisesRegex(RuntimeError, "合影.jpg"):
+                retime_gpu.main([str(d), "--speed", "0.5", "--name", "照片"])
+            self.assertTrue(mine.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

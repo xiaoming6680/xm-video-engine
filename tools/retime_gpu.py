@@ -6,11 +6,9 @@
   1. retime.py 在两帧都被判成遮挡时，混合权重接近 0，除出来是黑的——画面上出现大块黑斑。这里给权重加了一个底数，
      遮挡处退回普通的两帧混合
   2. 光流在半分辨率的灰度图上算（DIS），放大回原尺寸；扭曲、混合、运动模糊都在显卡上（PyTorch），快一个数量级
-  3. 读写图片用 imdecode / imencode，路径里有中文也能用
 做法照旧：相邻两帧求前后两个方向的光流，中间时刻按线性运动近似（Super SloMo 的近似），各自反向取样，按前后一致性给遮挡处降权。
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -19,20 +17,18 @@ import numpy as np
 import torch
 import torch.nn.functional as Fn
 
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "qa")]
+from frames import begin_sequence, cli, finish_sequence, imread, imwrite  # noqa: E402
+from retime import PRESETS, interp, keys_arg  # noqa: E402
+from track import frame_paths, load_meta  # noqa: E402
+
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
-PRESETS = {"ultrafast": cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST, "fast": cv2.DISOPTICAL_FLOW_PRESET_FAST, "medium": cv2.DISOPTICAL_FLOW_PRESET_MEDIUM}
-
-
-def load_meta(d: Path) -> dict:
-    return json.loads((d / "meta.json").read_text(encoding="utf-8"))
 
 
 class Source:
     def __init__(self, d: Path, preset: str, flow_scale: float):
         self.meta = load_meta(d)
-        n = self.meta["pattern"].count("#")
-        ext = self.meta["pattern"].split(".")[-1]
-        self.paths = [d / f"{i:0{n}d}.{ext}" for i in range(self.meta["first"], self.meta["last"] + 1)]
+        self.paths = frame_paths(d, self.meta)
         self.fps = float(self.meta["fps"])
         self.dis = cv2.DISOpticalFlow_create(PRESETS[preset])
         self.fs = flow_scale
@@ -44,13 +40,6 @@ class Source:
         ys, xs = torch.meshgrid(torch.arange(self.H, device=DEV, dtype=torch.float32), torch.arange(self.W, device=DEV, dtype=torch.float32), indexing="ij")
         self.base = torch.stack([xs, ys], 0)[None]          # 1×2×H×W，像素坐标
 
-    def _read(self, i):
-        p = self.paths[min(len(self.paths) - 1, max(0, i))]
-        im = cv2.imdecode(np.fromfile(str(p), np.uint8), cv2.IMREAD_COLOR)
-        if im is None:
-            sys.exit(f"读不了 {p}")
-        return im
-
     def _cache(self, d, k, v, cap=6):
         if len(d) >= cap:
             d.pop(next(iter(d)))
@@ -59,7 +48,7 @@ class Source:
 
     def img(self, i):
         if i not in self.imgs:
-            im = self._read(i)
+            im = imread(self.paths[min(len(self.paths) - 1, max(0, i))])
             self._cache(self.imgs, i, torch.from_numpy(im).to(DEV).permute(2, 0, 1)[None].float())
             g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
             self._cache(self.grays, i, cv2.resize(g, None, fx=self.fs, fy=self.fs, interpolation=cv2.INTER_AREA))
@@ -107,21 +96,8 @@ class Source:
         return (a * w0 + b * w1 + eps * ((1 - u) * w0 + u * w1)) / (a + b + eps)
 
 
-def keys_arg(s):
-    return sorted((float(a), float(b)) for a, b in (kv.split(":") for kv in s.split(",")))
-
-
-def interp(keys, x):
-    if x <= keys[0][0]:
-        return keys[0][1]
-    for (x0, y0), (x1, y1) in zip(keys, keys[1:]):
-        if x <= x1:
-            return y0 + (y1 - y0) * (x - x0) / max(x1 - x0, 1e-9)
-    return keys[-1][1]
-
-
-def main():
-    ap = argparse.ArgumentParser(description="光流变速（GPU 版，见文件开头）")
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir")
     ap.add_argument("--name", required=True)
     ap.add_argument("--speed", type=float)
@@ -132,7 +108,7 @@ def main():
     ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--preset", choices=list(PRESETS), default="medium")
     ap.add_argument("--flow-scale", type=float, default=0.5)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     d = Path(a.dir)
     src = Source(d, a.preset, a.flow_scale)
     fps_out = a.fps or src.fps
@@ -152,9 +128,7 @@ def main():
         dur = a.duration or src_len / k
     n_out = int(np.floor(dur * fps_out + 1e-6)) + 1
     out = d.parent / a.name
-    out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*.jpg"):
-        old.unlink()
+    tmp = begin_sequence(out)
     with torch.no_grad():
         for j in range(n_out):
             t = j / fps_out
@@ -169,12 +143,10 @@ def main():
             else:
                 frame = src.at(min(src_len, max(0.0, s_of(t))))
             img = frame[0].permute(1, 2, 0).add(0.5).clamp(0, 255).byte().cpu().numpy()
-            ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 95])
-            buf.tofile(str(out / f"{j + 1:05d}.jpg"))
-    meta = {**src.meta, "fps": fps_out, "first": 1, "last": n_out, "duration": n_out / fps_out, "source": f"retime_gpu of {d.name}"}
-    (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+            imwrite(tmp / f"{j + 1:05d}.jpg", img)
+    finish_sequence(out, {**src.meta, "pattern": "#####.jpg", "fps": fps_out, "first": 1, "last": n_out, "duration": n_out / fps_out, "source": f"retime_gpu of {d.name}"})
     print(f"写好 {out}：{n_out} 帧")
 
 
 if __name__ == "__main__":
-    main()
+    cli(main)

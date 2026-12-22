@@ -14,7 +14,6 @@ app 里照样用 loadFootage 读。光流用 OpenCV 自带的 DIS（不用下载
 结果写到 assets/footage/<name>/（00001.jpg … + meta.json），帧格式跟原素材（png 素材出 png）。
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -22,7 +21,7 @@ import cv2
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "qa")]
-from frames import cli, imread, imwrite  # noqa: E402
+from frames import begin_sequence, cli, finish_sequence, imread, imwrite  # noqa: E402
 from track import frame_paths, load_meta  # noqa: E402
 
 PRESETS = {"ultrafast": cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST, "fast": cv2.DISOPTICAL_FLOW_PRESET_FAST, "medium": cv2.DISOPTICAL_FLOW_PRESET_MEDIUM}
@@ -161,7 +160,7 @@ def main(argv=None):
         dur = a.duration or src_len / k
     n_out = int(np.floor(dur * fps_out + 1e-6)) + 1
     out = d.parent / a.name
-    out.mkdir(parents=True, exist_ok=True)
+    tmp = begin_sequence(out)
     ext = src.meta["pattern"].split(".")[-1]
     for j in range(n_out):
         t = j / fps_out
@@ -176,12 +175,11 @@ def main(argv=None):
         else:
             frame = src.at(min(src_len, max(0.0, s_of(t))))
         img = np.clip(frame + 0.5, 0, 255).astype(np.uint8)
-        imwrite(out / f"{j + 1:05d}.{ext}", img)
+        imwrite(tmp / f"{j + 1:05d}.{ext}", img)
         if j % 30 == 0 or j == n_out - 1:
             print(f"\r{j + 1}/{n_out}", end="", flush=True)
     print()
-    meta = {**src.meta, "fps": fps_out, "first": 1, "last": n_out, "duration": n_out / fps_out, "source": f"retime of {d.name}"}
-    (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    finish_sequence(out, {**src.meta, "fps": fps_out, "first": 1, "last": n_out, "duration": n_out / fps_out, "source": f"retime of {d.name}"})
     print(f"写好 {out}：{n_out} 帧，{fps_out:g} fps")
 
 

@@ -21,7 +21,6 @@
 结果写到 assets/footage/<名字>_<name>/（00001.png … + meta.json）。
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -29,7 +28,7 @@ import cv2
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "qa")]
-from frames import cli, imread, imwrite  # noqa: E402
+from frames import begin_sequence, cli, finish_sequence, imread, imwrite  # noqa: E402
 from track import frame_paths, load_meta, pts_arg  # noqa: E402
 from retime import Flow, grid, warp  # noqa: E402
 
@@ -156,7 +155,7 @@ def main(argv=None):
         sys.exit("给 --points 或 --box")
     masks = sam_masks(paths, at, pos, neg, box, a.model) if a.method == "sam" else grabcut_masks(paths, at, pos, neg, box)
     out = d.parent / f"{d.name}_{a.name}"
-    out.mkdir(parents=True, exist_ok=True)
+    tmp = begin_sequence(out)
     cover = []
     for i, p in enumerate(paths):
         m = masks.get(i)
@@ -167,10 +166,9 @@ def main(argv=None):
             m = cv2.GaussianBlur(m.astype(np.float32), (0, 0), a.feather)
         al = np.clip(m * 255 + 0.5, 0, 255).astype(np.uint8)
         rgb = img if a.cutout else np.full_like(img, 255)
-        imwrite(out / f"{i + 1:05d}.png", np.dstack([rgb, al]))
+        imwrite(tmp / f"{i + 1:05d}.png", np.dstack([rgb, al]))
         cover.append(float((al > 127).mean()))
-    m2 = {**meta, "first": 1, "last": len(paths), "pattern": "#####.png", "duration": len(paths) / meta["fps"], "source": f"roto of {d.name} ({a.method})"}
-    (out / "meta.json").write_text(json.dumps(m2, ensure_ascii=False, indent=1), encoding="utf-8")
+    finish_sequence(out, {**meta, "first": 1, "last": len(paths), "pattern": "#####.png", "duration": len(paths) / meta["fps"], "source": f"roto of {d.name} ({a.method})"})
     print(f"写好 {out}：{len(paths)} 帧；蒙版占画面 {min(cover):.1%}–{max(cover):.1%}")
 
 
