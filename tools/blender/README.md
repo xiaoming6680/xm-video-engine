@@ -1,6 +1,6 @@
 # Blender 镜头
 
-Blender 渲序列帧：可以直接成片（`tools/frames_to_video.py`），也可以当底板放进 app（`engine/plate.ts`）。用法在各文件开头：
+Blender 渲序列帧：可以直接成片（`tools/frames_to_video.py`），也可以当底板放进 app（`engine/plate.ts`）。什么时候该用、机位和灯怎么定、分灯光组怎么跟音乐，看[三维镜头](../../docs/三维镜头.md)；要交给别的 Agent 做，用[简报模板](简报模板.md)。用法在各文件开头：
 
 | 文件 | 做什么 |
 |---|---|
@@ -9,10 +9,11 @@ Blender 渲序列帧：可以直接成片（`tools/frames_to_video.py`），也�
 | `shots_example.py` | 示例镜头 `drop`：软糖字母落在球阵上 |
 | `shots_lights_example.py` | 分灯光组的示例镜头 `stage`，app 里用 `?relight` 看合成时调灯 |
 | `camfit.py` | 由参考画面反解机位：给出标尺上几个点每帧在画面里的位置，算出镜头在哪、朝哪、焦距多少，再把线框叠回去核对（普通 Python） |
-| `toon.py`、`shots_toon_example.py` | 漫画墨线和网点、粗字块，可选 |
-| `verify_frames.py` | 两组序列帧比对，抓连续渲染偶发的整段变黑（普通 Python） |
 | `cam_project.py` | 按渲染的相机（`cam.json`）把 3D 点投到画面上：每帧的屏幕位置和视半径，`--check` 在序列帧上画绿圈核对（普通 Python） |
+| `verify_frames.py` | 两组序列帧比对，抓连续渲染偶发的整段变黑（普通 Python） |
+| `toon.py`、`shots_toon_example.py` | 漫画墨线和网点、粗字块，可选 |
 | `demo_model.py` | 示例 GLB（带骨骼的弯柱 + 发光环，两段动画，Draco 压缩）给 app 的 `?space`；也是「Blender 模型 → GLB → app」的写法：`bpy.ops.export_scene.gltf(export_format='GLB', export_animations=True, export_yup=True)`，app 里 `engine/model.ts` 读 |
+| `简报模板.md` | 把一个三维镜头交给别的 Agent 做时，简报怎么写 |
 
 ```bash
 blender -b --factory-startup -P <引擎>/tools/blender/render.py -- --root . --shots shots_example --shot drop --still 3.2   # 看一张
