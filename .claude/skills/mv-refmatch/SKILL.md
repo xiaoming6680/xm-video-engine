@@ -26,6 +26,7 @@ description: 对照复刻参考视频里的镜头 / 效果，做到单帧像、�
    - 单帧像：`ref.py pair 参考.mp4 帧段 --ref-start a --ours 我们.mp4`，8–12 个时刻逐格写差距（构图和主体占比、大小、颜色、纹理密度、亮度、动作阶段）
    - 连贯：`seams.py 我们.mp4 --ref 参考.mp4 --ref-start a`（两边切点逐个比，列出参考有我们没有的）；`ref.py pair 参考.mp4 cuts --ours 我们.mp4`（每个切点前后四帧）
    - 运动量：`ref.py motion 参考.mp4 --ours 我们.mp4`（每段 引擎/原片 在 0.7–1.4）；`ref.py pair 参考.mp4 288:295 --ours 我们.mp4`（连续 8 帧：原片每帧在长、在变的，我们也要变）
+   - 明暗和颜色：`ref.py tone 参考.mp4 --ours 我们.mp4`（逐镜头比分位和色度；`--fit` 求调色曲线写进 `app/src/grade.json`）
 6. **改 → 再渲 → 再对照**，直到三样都过
 7. **最后带音乐、原速、从头到尾连着看**：`ref.py video 参考.mp4 --ref-start a --ours 我们.mp4 --loops 1 --slow 0` 左右对照一遍，再单独看自己的一遍；独立评审的简报写上参考片，让评委逐段对照原片（文字运动、转场、画面密度），过了再给人
 

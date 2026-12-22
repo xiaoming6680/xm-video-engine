@@ -122,6 +122,7 @@
 | 粒子：火花、尘、雪、字散开 | 实例化的 three.js 点 | `engine/particles.ts`（当 three 图层用，跟合成摄像机） |
 | 复古后期：CRT、VHS、故障、网点、调色 | 后期着色器 | `engine/post.ts` 的参数（默认全关），取值见[复刻配方](复刻配方.md) |
 | 照着参考片复刻一个镜头 | 逐帧对照 | [复刻配方](复刻配方.md)、`tools/ref.py`、技能 `mv-refmatch` |
+| 画面比参考灰、比参考亮 | 逐镜头对亮度分布 | `tools/ref.py tone --fit` → `app/src/grade.json` |
 | 选字体 | 出对比图 | `tools/font_sheet.py` |
 
 `app/` 怎么写场景、怎么预览：[场景渲染](场景渲染.md)。

@@ -8,6 +8,7 @@
 做的时候对照（我们这边 --ours 可以是视频、render.ts stills 的静帧目录、一张图；不给就让 app 现出静帧，--query / --only / --samples 传给它）：
   python tools/ref.py pair refs/参考.mp4 470:490:4 --ours out/v3.mp4 [--box …] [--diff] [--side]    # 同一刻上原片、下我们
   python tools/ref.py pair refs/参考.mp4 shots --ours out/v3.mp4        # 每个镜头取中间一帧，全片一览；cuts:40s:60s 是这段里每个切点前后各两帧
+  python tools/ref.py tone refs/参考.mp4 --ours out/v3.mp4 [--fit]      # 逐镜头比亮度分位和色度；--fit 求调色曲线写进 app/src/grade.json
   python tools/ref.py motion refs/参考.mp4 --ours out/v3.mp4 [--bar 1.6 | --seg 副歌:40:8] [--step 2] [--flow]    # 逐段比镜头里动了多少，出曲线图
   python tools/ref.py video refs/参考.mp4 --ours out/v3.mp4 [--from 40 --to 48] [--loops 1 --slow 0]              # 带原声的左右并排视频
   # 切点前后接不接得上：python tools/qa/seams.py out/v3.mp4 --ref refs/参考.mp4
@@ -17,6 +18,9 @@ cuts（每个切点前后各两帧；这两个后面可以加 :起:止 只看一
 帧段里的帧号和秒都是原片的；motion、video 的 --from / --to / --seg 是歌曲的秒，两边从头对齐时没有区别。不是从头对齐时：--ref-start 是歌曲第 0 秒
 对应原片第几秒，--ours-start 是我们那支视频的第 0 秒是歌曲第几秒（默认读 app/src/config.ts 的 VIDEO_START）。
 颜色、帧号都按片子自己的来（tools/qa/frames.py）；24 帧的原片和 60 帧的成片按时刻对齐：原片这一帧出现的那一刻，我们屏幕上是什么。
+
+tone 只看分布，不预设原片更艳还是更灰。--fit 写的键是镜头起始时间（歌曲秒），要和时间线条目的起始时间对得上；时间线不是照原片切点排的，
+先 bun scripts/render.ts cues，再加 --cues out/qa/cues.json，改用条目 id 当键。曲线管整幅、字也在里面，怎么只调画面见 app/src/engine/grade.ts。
 
 想知道机位怎么动、东西在空间里什么形状：在画面里找一个形状已知的东西当尺子——等距的柱子、重复的图案、方格、一拍一个的波形，或者自己假设它
 多长多宽。用 look --ruler 逐帧读出它几个点在画面上的位置，写一个「机位 + 朝向 + 焦距 → 画面位置」的投影函数，拿 scipy 的 least_squares
@@ -32,6 +36,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -42,6 +48,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
 import motion  # noqa: E402
 import shots as S  # noqa: E402
+import tone as T  # noqa: E402
 from ffmpeg_path import FFMPEG, find_bun  # noqa: E402
 from frames import MediaError, begin_sequence, cli, decode_audio, extract, finish_sequence, font, frames_at, imread, label, sheet, video, watch  # noqa: E402
 from project_config import video_start  # noqa: E402
@@ -485,10 +492,108 @@ def encoder(out: Path, size: tuple[int, int], fps: float, sound: np.ndarray | No
                 raise MediaError(f"合成失败：{err.read().decode('utf-8', 'replace').strip()[-400:] or gone}")
 
 
+def tone_spans(a, ref: Side) -> list[tuple[str, int, int, int]]:
+    """[(grade.json 的键, 原片第一帧, 最后一帧, 开头几帧不取)]：按时间线条目（--cues），或者按原片切点。"""
+    if not a.cues:
+        return [(f"{x.start - a.ref_start:.3f}", x.first, x.last, max([x.settle[k]["frames"] or 0 for k in x.settle] or [0]))
+                for x in shot_table(ref, a) if x.start - a.ref_start > -0.002]
+    cues = [c for c in json.loads(Path(a.cues).read_text(encoding="utf-8"))["cues"] if c["name"].startswith("cut")]
+    heads = [("0.000", 0.0)] * (not cues or cues[0]["t"] > 0.002) + [(c["scene"], c["t"]) for c in cues]
+    out = []
+    for (key, t0), t1 in zip(heads, [t for _, t in heads[1:]] + [ref.time(ref.last + 1) - a.ref_start]):
+        n0, n1 = ref.index(t0 + a.ref_start), min(ref.last, ref.index(t1 + a.ref_start - 2e-3))
+        if t0 + a.ref_start > -0.002 and n1 >= n0 and n0 <= ref.last:
+            out.append((key, n0, n1, 8))
+    return out
+
+
+def middle_frames(n0: int, n1: int, lead: int, n: int, have: list[int] | None = None) -> list[int]:
+    """镜头中段均匀取 n 帧：避开刚切过来的闪，和快切走时的溶解。have：只能从这些帧里挑（我们这边是现成的静帧）。"""
+    size = n1 - n0 + 1
+    lo = n0 + min(lead, int(size * 0.35))
+    hi = max(lo, n1 - int(size * 0.1))
+    if have is None:
+        return sorted({round(x) for x in np.linspace(lo, hi, n)})
+    have = [x for x in have if lo <= x <= hi]
+    return sorted({have[round(i)] for i in np.linspace(0, len(have) - 1, n)}) if have else []
+
+
+def cmd_tone(a) -> None:
+    ref, dst = Side(a.film), Path(a.out or "app/src/grade.json")
+    if a.fit and not a.out and not (ROOT / "app/src").is_dir():
+        raise MediaError("这里没有 app/src：用 -o 指定 grade.json 写到哪")
+    spans, old = tone_spans(a, ref), T.read_grades(dst) if a.fit else {}
+    if a.keys:
+        spans = [x for x in spans if x[0] in a.keys.split(",")]
+    have, lo, hi = None, -np.inf, np.inf
+    if a.ours:                                                  # 只比我们这边盖到的镜头
+        s = Side(a.ours)
+        lo, hi = s.reach(our_start(a))
+        have = sorted({ref.index(t + a.ref_start) for t, _ in s.stills}) if s.stills and s.stills[0][0] is not None else None
+    plan = [(k, [n for n in middle_frames(n0, n1, lead, a.n, have) if lo - 1e-3 <= ref.time(n) - a.ref_start <= hi]) for k, n0, n1, lead in spans]
+    plan = [(k, ns) for k, ns in plan if ns]
+    if not plan:
+        raise MediaError("没有可比的镜头：检查 --keys、--ref-start、--ours-start")
+    clash = [k for k, _ in plan if k in old]
+    if a.ours and clash and a.graded is None:
+        raise MediaError(f"{dst} 里已经有 {len(clash)} 个镜头的曲线（{'、'.join(clash[:4])}…）。这支片子是带着它们渲的就加 --graded（在旧曲线上接着调）；"
+                         "是关了调色渲的（render.ts … --query grade=off）就加 --ungraded（重新求）")
+    song = sorted({ref.time(n) - a.ref_start for _, ns in plan for n in ns})
+    size = inside(ref.size, (640, 640))
+    rows, before, after = {}, Counter(), Counter()
+    print(f"{'镜头':<12}原片 5 25 50 75 95 分位、色度     我们" + " " * 25 + ("调后" + " " * 25 if a.fit else "") + "差在哪")
+    with our_side(a, ref, song, "grade=off" if a.fit and not a.graded else "") as (ours, zero), ThreadPoolExecutor(4) as pool:
+        small = inside(ours.size, size)
+        def pixels(shot):
+            B = [pad(im, size) for im in ours.at([ref.time(n) - a.ref_start - zero for n in shot[1]], small)]
+            return T.gather(list(zip(B, ref.frames(shot[1], size))), a.text)
+
+        for (key, ns), (x, y) in zip(plan, pool.map(pixels, plan)):
+            if len(x) < 500:
+                print(f"{key:<12}几乎全黑，跳过")
+                continue
+            so, sr = T.stats(x), T.stats(y)
+            why = T.verdict(so, sr)
+            before.update(filter(None, why.split("、")))
+            rows[key] = {"frames": ns, "ref": nums(sr), "ours": nums(so)}
+            line = f"{key:<12}{cells(sr)}   {cells(so, sr)}   "
+            if a.fit:
+                c = T.fit(x, y, a.color)
+                done = T.stats(T.apply(x, c))
+                left = T.verdict(done, sr)
+                after.update(filter(None, left.split("、")))
+                rows[key]["fitted"] = nums(done)
+                full = T.chain(old[key]["curve"], c) if a.graded and key in old else c
+                old[key] = {**old.get(key, {}), "curve": np.round(full, 4).tolist()}
+                line += f"{cells(done, sr)}   "
+                why = (why or "对得上") + (f" → 还剩 {left}" if left else "")
+            print(line + (why or "对得上"))
+    done = [r for r in rows.values() if not T.off(np.array(r.get("fitted", r["ours"]), float), np.array(r["ref"], float)).any()]
+    print(f"\n{len(rows)} 个镜头，{'调后 ' if a.fit else ''}{len(done)} 个对得上（每个分位差在 10% 或 {T.NEAR} 级以内）。" + "，".join(f"{k} {n} 个" for k, n in (after if a.fit else before).most_common()))
+    log = OUT / "tone.json"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.fit:
+        T.write_grades(dst, old)
+        print("还剩明暗对不上的，多半是内容不一样（少了亮的东西、底色不同），曲线补不回来；"
+              + ("颜色只在暗部跟，主体颜色一样的镜头可以加 --color 1 --keys 这几个镜头 --ungraded 重求。" if a.color < 1 else "")
+              + f"\n写好 {dst.as_posix()}（{len(old)} 个镜头）。键要和时间线条目的起始时间（差 2 毫秒以内）或 id 对得上；开着泛光时套上会有出入，再渲一遍加 --graded 复查")
+
+
+def nums(x: np.ndarray) -> list[float]:
+    return [round(float(v), 1) for v in x]
+
+
+def cells(x: np.ndarray, ref: np.ndarray | None = None) -> str:
+    """六个数，对不上的后面标 *。"""
+    bad = T.off(x, ref) if ref is not None else np.zeros(6, bool)
+    return "".join(f"{v:4.0f}{'*' if b else ' '}" for v, b in zip(x, bad))
+
+
 # ---------------------------------------------------------------- 命令行
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sp = ap.add_subparsers(dest="cmd", required=True, metavar="pull | shots | look | pair | motion | video")
+    sp = ap.add_subparsers(dest="cmd", required=True, metavar="pull | shots | look | pair | tone | motion | video")
 
     def add(name: str, fn, text: str, *, ours: bool | None = None, span: str = "", sheet_: bool = False):
         p = sp.add_parser(name, help=text, description=text)
@@ -529,6 +634,17 @@ def main() -> None:
     p.add_argument("frames", nargs="?", help="帧段（原片的）；原片给一张图时不用写")
     p.add_argument("--side", action="store_true", help="左右放（默认上下）")
     p.add_argument("--diff", action="store_true", help="再加一格亮度差")
+    p = add("tone", cmd_tone, "逐镜头比亮度分位和色度，--fit 求调色曲线", ours=False)
+    p.add_argument("--shots", help="切点表（默认 refs/<名>/shots.json，没有就现查）")
+    p.add_argument("--cues", help="按时间线条目比：render.ts cues 导出的 out/qa/cues.json")
+    p.add_argument("--keys", help="只算这几个镜头（表里第一列，逗号隔开）")
+    p.add_argument("--n", type=int, default=5, help="每个镜头取几帧")
+    p.add_argument("--text", action="store_true", help="细小的亮字也算进去（默认不算）")
+    p.add_argument("--fit", action="store_true", help="求曲线写进 grade.json（-o 换地方），别的镜头原样留着")
+    p.add_argument("--color", type=float, default=0.25, help="颜色跟多少：0 只对明暗，1 完全照原片（两边内容一样时用），默认 0.25 只在暗部跟")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--graded", action="store_true", default=None, help="--ours 是带着现有 grade.json 渲的：在旧曲线上接着调")
+    g.add_argument("--ungraded", dest="graded", action="store_false", help="--ours 是关了调色渲的：重新求")
     p = add("motion", cmd_motion, "逐段比镜头里动了多少", ours=True, span="歌曲")
     p.add_argument("--bar", type=float, default=1.6, help="几秒一段（一小节的长度），默认 1.6")
     p.add_argument("--seg", action="append", help="自己分段：名字:起:长（歌曲秒），可重复")

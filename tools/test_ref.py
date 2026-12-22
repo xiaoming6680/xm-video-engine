@@ -201,6 +201,70 @@ class ShotsTest(RefTest):
         self.assertEqual([R.pick(x, side, opts) for x in ("cuts", "shots", "cuts:1s:2s", "shots:0:5")], [[38, 39, 40, 41], [19, 59], [38, 39, 40, 41], [19]])
 
 
+class ToneTest(RefTest):
+    def test_known_gain_and_offset_come_back(self):
+        ours = texture(5).reshape(-1, 3)
+        for gain, lift in ((1.0, 0.0), (0.7, 0.08), (1.3, -0.12), (0.55, 0.12), (1.4, -0.2)):
+            ref = ours * gain + lift
+            c = R.T.fit(ours, ref, 1)
+            self.assertTrue((np.diff(c, axis=1) >= 0).all() and c.min() >= 0 and c.max() <= 1)
+            for k in range(3):
+                xs = np.linspace(*np.percentile(ours[:, k], [1, 99]), 50)
+                worst = np.abs(np.interp(xs, R.T.KNOTS, c[k]) - (gain * xs + lift)).max()
+                self.assertLess(worst, 0.02, f"增益 {gain} 偏移 {lift} 通道 {k}：{worst:.4f}")
+
+    def test_limits(self):
+        flat, ref = 0.4 + 0.02 * texture(3).reshape(-1, 3), texture(4).reshape(-1, 3)
+        self.assertLessEqual(np.diff(R.T.fit(flat, ref, 1), axis=1).max() * 32, 3.2 + 1e-6)        # 平得几乎没有反差：不硬拉
+        self.assertLess(np.diff(R.T.fit(flat * 0.03, ref, 1), axis=1).max() * 32, 1.5)               # 几乎全黑：少动
+        gray = R.T.fit(texture(6).reshape(-1, 3) * [1, 0.7, 0.5], ref, 0)
+        self.assertTrue(np.allclose(gray[0], gray[1]) and np.allclose(gray[1], gray[2]))              # 只对明暗：三条一样
+        half = [[0, 0.5], [0, 0.5], [0, 0.5]]
+        self.assertTrue(np.allclose(R.T.chain(half, R.T.KNOTS[None] ** 2 * np.ones((3, 1))), (R.T.KNOTS / 2) ** 2, atol=1e-3))
+
+    def test_text_and_bars_do_not_count(self):
+        a = np.full((180, 320, 3), 60, np.uint8)
+        b = a.copy()
+        b[:24] = b[-24:] = 0                                                      # 原片有遮幅
+        cv2.putText(b, "TITLE", (60, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (255, 255, 255), 3)
+        x, y = R.T.gather([(a, b)])
+        self.assertEqual((round(float(x.max()) * 255), round(float(y.max()) * 255), round(float(y.min()) * 255)), (60, 60, 60))
+        self.assertGreater(R.T.gather([(a, b)], text=True)[1].max(), 0.9)
+
+    def test_fit_writes_a_curve_per_shot(self):
+        """原片两个镜头；我们的同样内容，一个灰一个暗。拟合后两个镜头都对得上，再跑一遍要先问清是不是带着旧曲线渲的。"""
+        A, B = texture(1), texture(2)
+        dull = [(A * 0.6 + 0.2, A), (B * 0.5, B)]
+        self.ref = clip(self.d / "r.mp4", np.concatenate([np.stack([y] * 30) for _, y in dull]) * 255)
+        ours = clip(self.d / "o.mp4", np.concatenate([np.stack([x] * 75) for x, _ in dull]) * 255, 60)
+        (self.d / "app/src").mkdir(parents=True)
+        out = self.run_tool("tone", "r.mp4", "--ours", ours)
+        self.assertIn("黑位抬高", out)
+        self.assertFalse((self.d / "app/src/grade.json").exists())                # 不加 --fit 只量不写
+        self.assertIn("调后 2 个对得上", self.run_tool("tone", "r.mp4", "--ours", ours, "--fit", "--color", 1))
+        g = json.loads((self.d / "app/src/grade.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(g), ["0.000", "1.250"])                             # 键是镜头起始秒，三位小数
+        for key, (x, y) in zip(g, dull):
+            c = np.array(g[key]["curve"])
+            self.assertEqual(c.shape, (3, 33))
+            done = R.T.stats(R.T.apply(x.reshape(-1, 3).astype(np.float32), c))
+            self.assertFalse(R.T.off(done, R.T.stats(y.reshape(-1, 3).astype(np.float32))).any(), key)
+        self.assertIn("--graded", self.run_tool("tone", "r.mp4", "--ours", ours, "--fit", ok=False))
+        self.run_tool("tone", "r.mp4", "--ours", "r.mp4", "--fit", "--graded", "--color", 1, "--keys", "1.250")       # 已经调对了：旧曲线几乎不变
+        again = json.loads((self.d / "app/src/grade.json").read_text(encoding="utf-8"))
+        self.assertEqual(again["0.000"], g["0.000"])
+        lo, hi = R.T.FIT_PCT[0], R.T.FIT_PCT[-1]
+        xs = np.linspace(*np.percentile(B * 0.5, [lo, hi]), 30)
+        self.assertLess(max(np.abs(np.interp(xs, R.T.KNOTS, p) - np.interp(xs, R.T.KNOTS, q)).max() for p, q in zip(again["1.250"]["curve"], g["1.250"]["curve"])), 0.02)
+
+    def test_timeline_entries_as_keys(self):
+        s = R.Side(numbered(self.d / "a.mp4", "24"))
+        cues = [{"t": 1.0, "name": "拍一下", "scene": "drop"}, {"t": 2.0, "name": "cut → drop", "scene": "drop"}, {"t": 4.0, "name": "cut → end", "scene": "end"}]
+        (self.d / "cues.json").write_text(json.dumps({"cues": cues}), encoding="utf-8")
+        got = R.tone_spans(SimpleNamespace(cues=self.d / "cues.json", ref_start=0.0), s)
+        self.assertEqual([x[:3] for x in got], [("0.000", 0, 47), ("drop", 48, 95), ("end", 96, 159)])
+
+
 class FilmTest(RefTest):
     def test_side_by_side_video(self):
         a, b = numbered(self.d / "a.mp4", "24", 72), numbered(self.d / "b.mp4", "60", 180)
