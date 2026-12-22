@@ -1,5 +1,5 @@
 // 图层效果 · 揭示和转场（completion 0 = 完整、1 = 全没了）：reveal、linearWipe、radialWipe、irisWipe、venetianBlinds、blockDissolve、
-// gradientWipe、pageTurn、cardWipe。参数见 ../effects.ts 开头。
+// dotDissolve、gradientWipe、pageTurn、cardWipe。参数见 ../effects.ts 开头。
 import * as THREE from 'three';
 import { linear, srgb } from '../color';
 import type { V2 } from '../effects';
@@ -44,11 +44,27 @@ const glsl = {
       float s = mod(dot(fragLP() - R.xy - R.zw * 0.5, dir), wid), e = mix(-fth * 0.5, wid + fth * 0.5, cmp);
       float v = fth > 0.0 ? smoothstep(e - fth * 0.5, e + fth * 0.5, s) : step(e, s);
       fragColor = x * (cmp <= 0.0 ? 1.0 : cmp >= 1.0 ? 0.0 : v); }`,
-  blockDissolve: `uniform float cmp, sft, seed; uniform vec2 blk;
-    void main() { vec4 x = samp(vUv), R = rectLP();
-      float h = hash13(vec3(floor((fragLP() - R.xy) / blk), seed));
+  // h：这一块什么时候散（0 最早、1 最晚）；coarse 掺进大块，aimed 时离出发那条边越远越晚
+  blockDissolve: `uniform float cmp, sft, seed, coarse, spread, keep; uniform vec2 blk, dir; uniform bool aimed;
+    void main() { vec4 x = samp(vUv), R = rectLP(); vec2 p = fragLP() - R.xy;
+      float h = hash13(vec3(floor(p / blk), seed));
+      if (coarse > 0.0) h = mix(h, hash13(vec3(floor(p / (blk * 3.0)), seed + 31.0)), coarse);
+      if (aimed) { float E = abs(dir.x) * R.z * 0.5 + abs(dir.y) * R.w * 0.5; h = mix(h, clamp(dot(p - R.zw * 0.5, dir) / (2.0 * max(E, 1e-3)) + 0.5, 0.0, 1.0), spread); }
       float v = sft > 0.0 ? smoothstep(cmp * (1.0 + sft) - sft, cmp * (1.0 + sft), h) : step(cmp, h);
-      fragColor = x * (cmp <= 0.0 ? 1.0 : cmp >= 1.0 ? 0.0 : v); }`,
+      fragColor = x * mix(keep, 1.0, cmp <= 0.0 ? 1.0 : cmp >= 1.0 ? 0.0 : v); }`,
+  // avg：糊过的画面，在格子中心取到的就是这一格的平均色。点的大小看亮度（按显示值），越亮越大；patchPx 是一片一片变的噪声
+  dotDissolve: `uniform sampler2D avg; uniform float cmp, cell, sft, gain, keep, patchPx, shrink, seed, ang; uniform vec2 rr;
+    void main() { vec4 x = samp(vUv), R = rectLP(); vec2 p = fragLP() - R.xy;
+      float cs = cos(ang), sn = sin(ang); mat2 M = mat2(cs, sn, -sn, cs);
+      vec2 q = (p * M) / cell, id = floor(q);
+      vec4 s = texture(avg, lp2uv(R.xy + M * ((id + 0.5) * cell)));
+      vec3 d = disp(s); float a = clamp(s.a, 0.0, 1.0);
+      float r = mix(mix(rr.x, rr.y, sqrt(lumD(d) * a)), -sft, shrink);
+      float dotv = 1.0 - smoothstep(r - sft, r + sft, length(q - id - 0.5));
+      vec4 dots = fromDisp(d * gain, dotv * smoothstep(0.0, 0.25, a));
+      float w = patchPx > 0.0 ? clamp(0.5 + 0.8 * fbm(p / patchPx + seed * 17.3, 3), 0.0, 1.0) : 0.5;
+      float g = patchPx > 0.0 ? 1.0 - smoothstep(cmp * 1.35 - 0.35, cmp * 1.35, w) : cmp;
+      fragColor = mix(x, dots + x * keep * (1.0 - dots.a), cmp <= 0.0 ? 0.0 : cmp >= 1.0 ? 1.0 : g); }`,
   // the dark parts of the map (or of the layer itself) go first
   gradientWipe: `uniform sampler2D gmap; uniform bool useMap, lin, inv; uniform float cmp, sft;
     void main() { vec4 x = samp(vUv); float l;
@@ -149,7 +165,7 @@ function foldPoint(fx: Fx, e: EffectOf<'pageTurn'>, c: RunCtx, dx: number, dy: n
   return [cx + dx * f, cy + dy * f];
 }
 
-export const wipe: Family<'reveal' | 'linearWipe' | 'radialWipe' | 'irisWipe' | 'venetianBlinds' | 'blockDissolve' | 'gradientWipe' | 'pageTurn' | 'cardWipe'> = {
+export const wipe: Family<'reveal' | 'linearWipe' | 'radialWipe' | 'irisWipe' | 'venetianBlinds' | 'blockDissolve' | 'dotDissolve' | 'gradientWipe' | 'pageTurn' | 'cardWipe'> = {
   glsl,
   run: {
     reveal: (fx, e, c, src, dst) => fx.draw('reveal', c, src, dst, {
@@ -175,8 +191,20 @@ export const wipe: Family<'reveal' | 'linearWipe' | 'radialWipe' | 'irisWipe' | 
       fx.draw('venetianBlinds', c, src, dst, { cmp: e.completion, wid, fth: Math.min(wid, Math.max(0, e.feather ?? 0)), dir: [Math.cos(a), Math.sin(a)] });
     },
     blockDissolve(fx, e, c, src, dst) {
-      const b = e.block ?? 16, [bw, bh] = typeof b === 'number' ? [b, b] : b;
-      fx.draw('blockDissolve', c, src, dst, { cmp: e.completion, sft: Math.max(0, e.soft ?? 0), seed: e.seed ?? 0, blk: [Math.max(0.5, bw), Math.max(0.5, bh)] });
+      const b = e.block ?? 16, [bw, bh] = typeof b === 'number' ? [b, b] : b, a = rad(e.angle ?? 0);
+      fx.draw('blockDissolve', c, src, dst, {
+        cmp: e.completion, sft: Math.max(0, e.soft ?? 0), seed: e.seed ?? 0, blk: [Math.max(0.5, bw), Math.max(0.5, bh)], coarse: clamp01(e.coarse ?? 0),
+        aimed: e.angle !== undefined, dir: [Math.cos(a), Math.sin(a)], spread: clamp01(e.spread ?? 0.6), keep: clamp01(e.keep ?? 0),
+      });
+    },
+    dotDissolve(fx, e, c, src, dst) {
+      const cell = Math.max(2, e.size ?? 10), avg = fx.acquire(c.W, c.H, c.pxs);
+      fx.gauss(c, src, avg, cell * 0.35 * c.pxs);
+      fx.draw('dotDissolve', c, src, dst, {
+        avg: avg.texture, cmp: e.completion, cell, sft: Math.max(0.01, e.soft ?? 0.1), gain: e.gain ?? 1.45, keep: clamp01(e.keep ?? 0.08), patchPx: Math.max(0, e.patch ?? 270),
+        shrink: clamp01(e.shrink ?? 0), seed: e.seed ?? 0, ang: rad(e.angle ?? 0), rr: e.radius ?? [0.1, 0.48],
+      });
+      fx.release(avg);
     },
     gradientWipe: (fx, e, c, src, dst) => fx.draw('gradientWipe', c, src, dst, {
       cmp: e.completion, sft: Math.max(0, e.soft ?? 0), inv: !!e.invert, useMap: !!e.map, gmap: e.map ?? null, lin: isLinear(e.map),

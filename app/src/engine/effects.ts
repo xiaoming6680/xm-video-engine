@@ -30,6 +30,8 @@
 //     threshold        level 0.5、soft 0（过渡带宽，0–1）
 //     posterize        levels（每通道几档）
 //     exposure         stops（线性 × 2^stops：+2 = 亮 4 倍，冲白、过曝帧用；HDR 保留）
+//     desaturate       amount 1（0–1）、tint '#fff'（灰里带一点冷暖）：按亮度压成灰，在线性空间算、HDR 保留（hueSat 的 −1 按色相环算，
+//                      黄会变暗、红会变亮，而且截掉高光；镜头里先灰后彩用这个）
 //   风格化
 //     mosaic           size（块边长，px，或 [w, h]）
 //     glow             threshold 0.6（显示空间亮度）、radius 20、intensity 1、color（给了就把光染成这个颜色）、
@@ -44,7 +46,12 @@
 //     displace         amount 20、size 200（噪声尺度 px）、evolution 0（换它让形状流动）、seed 0、octaves 2（湍流置换）
 //     wave             amplitude 10、wavelength 120、angle 0（波前进方向；位移垂直于它）、phase 0（周期数，0–1 一圈）
 //     blockGlitch      amount 40（块最大横移 px）、block [0, 24]（块宽高，宽 0 = 整行）、density 0.3、seed 0、rgb 0（块里的色分离 px）
-//     rgbSplit         offset [6, 0]（红 +offset、蓝 −offset、绿不动）
+//     rgbSplit         offset [6, 0]（红 +offset、蓝 −offset、绿不动）：整幅错开一样多
+//     radialSplit      amount（px：四角处红、蓝各错开多少；负数红蓝对调）、power 1（1 = 离中心越远错得越多，匀速；2 = 只在靠边处明显）、center：
+//                      镜头的色差，画面和字可以各给各的量
+//     tear             amount 1（0–1，整体力度）、fine [5, 7]（细的一档：几 px 一行、最多横移几 px）、coarse [42, 124]（粗的一档）、density 0.44
+//                      （粗的一档里多少行被推开）、band 95（一段一段地撕，一段大约多高；0 = 整幅都撕）、seed 0（每帧换一个才会抖：frameIdx(t)）、
+//                      rgb 0（撕开的地方红蓝再错开几 px）：扫描线撕裂
 //   图层样式
 //     dropShadow       color '#000'、opacity 1、offset [6, 6]、softness 0（0 = 硬边投影）、only false（只留影子）
 //     stroke           color、width 4、position 'outside' | 'center' | 'inside'、opacity 1（沿 alpha 描边）
@@ -83,7 +90,12 @@
 //     irisWipe         completion、sides 0（0 = 圆，≥ 3 = 正多边形）、rotation −90（第一个角朝上）、center、feather 0、
 //                      invert false（true = 中间先开洞往外扩）
 //     venetianBlinds   completion、angle 0（条纹推进的方向）、width 40（px）、feather 0
-//     blockDissolve    completion、block 16（px 或 [w, h]）、soft 0（0–1，块慢慢淡）、seed 0
+//     blockDissolve    completion、block 16（px 或 [w, h]）、soft 0（0–1，块慢慢淡）、seed 0、coarse 0（0–1，掺进多少 3 倍大的块：有粗有细像颗粒）、
+//                      angle（给了就从一边散到另一边，方向同 linearWipe：0 从左往右、−90 从下往上）、spread 0.6（方向占多少：0 全凭随机，
+//                      1 一条线推过去）、keep 0（散掉的地方还留多少原图）。block 2、soft 0.25、coarse 0.45 就是噪点溶解
+//     dotDissolve      completion（1 = 整幅都成了网点）、size 10（点距 px）、radius [0.1, 0.48]（最暗处、最亮处的点半径，占点距的比例：亮处点大）、
+//                      soft 0.1（点边的软硬）、gain 1.45（点比原图亮多少倍）、keep 0.08（点底下留多少原图）、patch 270（一片一片地变，一片大约
+//                      多大 px；0 = 整幅一起淡过去）、shrink 0（0–1，点再缩小到没有）、seed 0（换一个，先变的地方就换）、angle 0（网点的角度）
 //     gradientWipe     completion、map（纹理；不给 = 用这一层自己的亮度）、soft 0、invert false：暗的先没
 //     pageTurn         completion（0 平、1 整页翻走）或 fold（折线上的一点，CC Page Turn 的 Fold Position）、angle 45（往哪个方向翻起：
 //                      45 = 右下角先起）、radius 60（卷曲半径 px）、back（背面纹理；不给 = backColor '#f4f1ea'）、backOpacity 1
@@ -91,7 +103,8 @@
 //     cardWipe         completion、rows 6、columns 10、axis 'y'（绕竖轴翻）| 'x'、flip 1 | −1、angle 0（翻的先后方向）、width 0.5
 //                      （同时在翻的范围）、random 0、seed、perspective 1600、jitter 0（翻时往镜头凸出 px）、back（背面纹理；不给 = 透明）、light 0.5
 //   调色（显示空间）
-//     curves           rgb、r、g、b、a：各一条 [[入, 出], …]（0–1），没给的通道不变；两端默认 [0, 0]、[1, 1]，点之间单调平滑（不过冲）。
+//     curves           rgb、r、g、b、a：各一条 [[入, 出], …]（0–1），没给的通道不变；两端默认 [0, 0]、[1, 1]，点之间单调平滑（不过冲）；
+//                      hdr false（true = 超过 1 的高光按比例留着，后面的泛光照样吃得到）。
 //                      先按单通道再按 rgb 总曲线。S 形加对比：rgb: [[0.25, 0.18], [0.75, 0.82]]
 //     colorBalance     shadows、midtones、highlights：各 [r, g, b]，−1…1（1 ≈ 那一段推 0.5）、preserveLuminosity false
 //     brightnessContrast  brightness 0（加到显示值上，0.1 = 亮一成）、contrast 0（−1…1，以中灰为轴）
@@ -156,6 +169,7 @@ export type Effect =
   | { type: 'threshold'; level?: number; soft?: number }
   | { type: 'posterize'; levels: number }
   | { type: 'exposure'; stops: number }
+  | { type: 'desaturate'; amount?: number; tint?: Col }
   | { type: 'mosaic'; size: number | V2 }
   | { type: 'glow'; threshold?: number; radius?: number; intensity?: number; color?: Col; deep?: boolean }
   | { type: 'halftone'; size?: number; angle?: number; ink?: Col; paper?: Col; shape?: 'dot' | 'line' }
@@ -167,6 +181,8 @@ export type Effect =
   | { type: 'wave'; amplitude?: number; wavelength?: number; angle?: number; phase?: number }
   | { type: 'blockGlitch'; amount?: number; block?: V2; density?: number; seed?: number; rgb?: number }
   | { type: 'rgbSplit'; offset?: V2 }
+  | { type: 'radialSplit'; amount: number; power?: number; center?: V2 }
+  | { type: 'tear'; amount?: number; fine?: V2; coarse?: V2; density?: number; band?: number; seed?: number; rgb?: number }
   | { type: 'dropShadow'; color?: Col; opacity?: number; offset?: V2; softness?: number; only?: boolean }
   | { type: 'stroke'; color: Col; width?: number; position?: 'outside' | 'center' | 'inside'; opacity?: number }
   | { type: 'reveal'; map: ArrivalMap | THREE.Texture; t: number; soft?: number; invert?: boolean; front?: Col; frontTime?: number }
@@ -187,12 +203,13 @@ export type Effect =
   | { type: 'radialWipe'; completion: number; start?: number; center?: V2; direction?: 'cw' | 'ccw' | 'both'; feather?: number }
   | { type: 'irisWipe'; completion: number; center?: V2; sides?: number; rotation?: number; feather?: number; invert?: boolean }
   | { type: 'venetianBlinds'; completion: number; angle?: number; width?: number; feather?: number }
-  | { type: 'blockDissolve'; completion: number; block?: number | V2; soft?: number; seed?: number }
+  | { type: 'blockDissolve'; completion: number; block?: number | V2; soft?: number; seed?: number; coarse?: number; angle?: number; spread?: number; keep?: number }
+  | { type: 'dotDissolve'; completion: number; size?: number; radius?: V2; soft?: number; gain?: number; keep?: number; patch?: number; shrink?: number; seed?: number; angle?: number }
   | { type: 'gradientWipe'; completion: number; map?: THREE.Texture; soft?: number; invert?: boolean }
   | { type: 'pageTurn'; completion?: number; fold?: V2; angle?: number; radius?: number; back?: THREE.Texture; backColor?: Col; backOpacity?: number; shadow?: number; light?: number }
   | { type: 'cardWipe'; completion: number; rows?: number; columns?: number; axis?: 'x' | 'y'; flip?: 1 | -1; angle?: number; width?: number; random?: number; seed?: number; perspective?: number; jitter?: number; back?: THREE.Texture; light?: number }
   // colour
-  | { type: 'curves'; rgb?: Curve; r?: Curve; g?: Curve; b?: Curve; a?: Curve }
+  | { type: 'curves'; rgb?: Curve; r?: Curve; g?: Curve; b?: Curve; a?: Curve; hdr?: boolean }
   | { type: 'colorBalance'; shadows?: V3; midtones?: V3; highlights?: V3; preserveLuminosity?: boolean }
   | { type: 'brightnessContrast'; brightness?: number; contrast?: number }
   | { type: 'leaveColor'; color: Col; tolerance?: number; soft?: number; amount?: number }
@@ -243,6 +260,8 @@ export function effectPad(e: Effect, size?: readonly [number, number]): number {
     case 'wave': return Math.abs(e.amplitude ?? 10);
     case 'blockGlitch': return Math.abs(e.amount ?? 40) + Math.abs(e.rgb ?? 0);
     case 'rgbSplit': return Math.hypot(...(e.offset ?? [6, 0]));
+    case 'radialSplit': return Math.abs(e.amount);
+    case 'tear': return Math.abs(e.amount ?? 1) * ((e.fine?.[1] ?? 7) + (e.coarse?.[1] ?? 124) + Math.abs(e.rgb ?? 0));
     case 'tile': return Math.max(0, e.extend);
     case 'transform': return Math.hypot(...(e.position ?? [0, 0]));
     default: return 0;
@@ -252,7 +271,7 @@ export function effectPad(e: Effect, size?: readonly [number, number]): number {
 // the params that are points in layer px (transform.position is an offset, not a point)
 const POINTS: Partial<Record<Effect['type'], readonly string[]>> = {
   radialBlur: ['center'], transform: ['anchor'], bulge: ['center'], spherize: ['center'], twirl: ['center'], ripple: ['center'],
-  lensDistort: ['center'], radialWipe: ['center'], irisWipe: ['center'], lightRays: ['center'], lensFlare: ['position', 'center'], pageTurn: ['fold'], shatter: ['center'],
+  lensDistort: ['center'], radialSplit: ['center'], radialWipe: ['center'], irisWipe: ['center'], lightRays: ['center'], lensFlare: ['position', 'center'], pageTurn: ['fold'], shatter: ['center'],
 };
 /** The effect with its points moved by (dx, dy): what a layer does when it pads its content into a bigger buffer. */
 export function shiftEffect(e: Effect, dx: number, dy: number): Effect {

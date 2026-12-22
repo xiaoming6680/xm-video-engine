@@ -1,4 +1,4 @@
-// 图层效果 · 扭曲和错位：offset、transform、tile、displace、wave、blockGlitch、rgbSplit、bulge、spherize、twirl、ripple、polar、bend、
+// 图层效果 · 扭曲和错位：offset、transform、tile、displace、wave、blockGlitch、rgbSplit、radialSplit、tear、bulge、spherize、twirl、ripple、polar、bend、
 // lensDistort、meshWarp、displacementMap、puppet、shatter。参数见 ../effects.ts 开头。
 import * as THREE from 'three';
 import { linear } from '../color';
@@ -34,6 +34,22 @@ const glsl = {
     }`,
   rgbSplit: `uniform vec2 off;
     void main() { vec2 o = duv(off); vec4 r = samp(vUv + o), g = samp(vUv), b = samp(vUv - o);
+      fragColor = vec4(r.r, g.g, b.b, max(max(r.a, g.a), b.a)); }`,
+  // 越靠边错得越多：红从靠里取（往外推）、蓝从靠外取；rd 是内容的半对角线
+  radialSplit: `uniform vec2 c; uniform float amt, pw, rd;
+    void main() { vec2 p = fragLP(), d = p - c; float r = length(d);
+      vec2 o = r > 1e-3 ? d / r * amt * pow(r / rd, pw) : vec2(0.0);
+      vec4 a = sampLP(p - o), g = samp(vUv), b = sampLP(p + o);
+      fragColor = vec4(a.r, g.g, b.b, max(max(a.a, g.a), b.a)); }`,
+  // 粗细两档按行横移；band 是一条竖着走的平滑噪声，只有它高的那几段在撕
+  tear: `uniform float amount, density, band, seed, rgb; uniform vec2 fine, coarse;
+    float row(float y, float h, float k) { return hash13(vec3(floor(y / max(h, 0.5)), seed, k)) - 0.5; }
+    float along(float y) { float i = floor(y), f = fract(y); return mix(hash13(vec3(i, seed, 7.0)), hash13(vec3(i + 1.0, seed, 7.0)), f * f * (3.0 - 2.0 * f)); }
+    void main() { float y = fragLP().y, f = row(y, fine.x, 1.0) * 2.0, w = row(y, coarse.x, 2.0);
+      float k = amount * (band > 0.0 ? smoothstep(0.3, 0.75, along(y / band)) : 1.0);
+      float dx = k * (f * fine.y + sign(w) * step(0.5 - density * 0.5, abs(w)) * coarse.y);
+      vec2 uv = vUv + duv(vec2(dx, 0.0)), o = duv(vec2(rgb * k, 0.0));
+      vec4 r = samp(uv + o), g = samp(uv), b = samp(uv - o);
       fragColor = vec4(r.r, g.g, b.b, max(max(r.a, g.a), b.a)); }`,
   bulge: `uniform vec2 c, rad; uniform float amt;
     void main() { vec2 p = fragLP(); float r = length((p - c) / rad);
@@ -103,7 +119,7 @@ function meshField(grid: readonly (readonly V2[])[]): { data: Uint16Array; nx: n
   return { data, nx, ny };
 }
 
-export const distort: Family<'offset' | 'transform' | 'tile' | 'displace' | 'wave' | 'blockGlitch' | 'rgbSplit' | 'bulge' | 'spherize' | 'twirl' | 'ripple' | 'polar' | 'bend' | 'lensDistort' | 'meshWarp' | 'displacementMap' | 'puppet' | 'shatter'> = {
+export const distort: Family<'offset' | 'transform' | 'tile' | 'displace' | 'wave' | 'blockGlitch' | 'rgbSplit' | 'radialSplit' | 'tear' | 'bulge' | 'spherize' | 'twirl' | 'ripple' | 'polar' | 'bend' | 'lensDistort' | 'meshWarp' | 'displacementMap' | 'puppet' | 'shatter'> = {
   glsl,
   run: {
     // sample at uv − shift, wrapping inside the content rect
@@ -121,6 +137,13 @@ export const distort: Family<'offset' | 'transform' | 'tile' | 'displace' | 'wav
     wave: (fx, e, c, src, dst) => fx.draw('wave', c, src, dst, { amp: e.amplitude ?? 10, wl: Math.max(1, e.wavelength ?? 120), ang: rad(e.angle ?? 0), ph: e.phase ?? 0 }),
     blockGlitch: (fx, e, c, src, dst) => fx.draw('blockGlitch', c, src, dst, { amount: e.amount ?? 40, blk: e.block ?? [0, 24], density: e.density ?? 0.3, seed: e.seed ?? 0, rgb: e.rgb ?? 0 }),
     rgbSplit: (fx, e, c, src, dst) => fx.draw('rgbSplit', c, src, dst, { off: e.offset ?? [6, 0] }),
+    radialSplit(fx, e, c, src, dst) {
+      const R = fx.rect(c);
+      fx.draw('radialSplit', c, src, dst, { c: fx.mid(c, e.center), amt: e.amount, pw: Math.max(0, e.power ?? 1), rd: Math.max(1, Math.hypot(R[2], R[3]) / 2) });
+    },
+    tear: (fx, e, c, src, dst) => fx.draw('tear', c, src, dst, {
+      amount: e.amount ?? 1, fine: e.fine ?? [5, 7], coarse: e.coarse ?? [42, 124], density: clamp01(e.density ?? 0.44), band: Math.max(0, e.band ?? 95), seed: e.seed ?? 0, rgb: e.rgb ?? 0,
+    }),
     bulge(fx, e, c, src, dst) {
       const R = fx.rect(c), r = e.radius ?? Math.min(R[2], R[3]) / 2, [rx, ry] = typeof r === 'number' ? [r, r] : r;
       fx.draw('bulge', c, src, dst, { c: fx.mid(c, e.center), rad: [Math.max(1e-3, rx), Math.max(1e-3, ry)], amt: Math.max(-4, Math.min(0.95, e.amount)) });

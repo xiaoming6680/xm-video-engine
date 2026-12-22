@@ -1,7 +1,7 @@
-// 图层效果 · 颜色和调色（都在显示空间算，只有 exposure 在线性空间）：gradientMap、fill、levels、hueSat、invert、threshold、posterize、
-// exposure、curves、colorBalance、brightnessContrast、leaveColor。参数见 ../effects.ts 开头。
+// 图层效果 · 颜色和调色（都在显示空间算，只有 exposure、desaturate 在线性空间）：gradientMap、fill、levels、hueSat、invert、threshold、posterize、
+// exposure、desaturate、curves、colorBalance、brightnessContrast、leaveColor。参数见 ../effects.ts 开头。
 import * as THREE from 'three';
-import { srgb } from '../color';
+import { linear, srgb } from '../color';
 import type { Curve } from '../effects';
 import { RAMP, clamp01, rampOf, type Family } from './core';
 
@@ -36,12 +36,14 @@ const glsl = {
     void main() { vec4 c = samp(vUv); if (c.a <= 1e-5) { fragColor = c; return; }
       float n = max(levels, 2.0) - 1.0; fragColor = fromDisp(floor(disp(c) * n + 0.5) / n, c.a); }`,
   exposure: `uniform float k; void main() { vec4 c = samp(vUv); fragColor = vec4(c.rgb * k, c.a); }`,
+  desaturate: `uniform float amount; uniform vec3 tint; void main() { vec4 c = samp(vUv); fragColor = vec4(mix(c.rgb, luma(c.rgb) * tint, amount), c.a); }`,
   // lut: 256 x 1, r g b curves (the master rgb curve already folded in) and alpha, read with a manual lerp
-  curves: `uniform sampler2D lut;
+  curves: `uniform sampler2D lut; uniform bool hdr;
     vec4 lk(float x) { float f = clamp(x, 0.0, 1.0) * 255.0; int i = int(floor(f));
       return mix(texelFetch(lut, ivec2(i, 0), 0), texelFetch(lut, ivec2(min(i + 1, 255), 0), 0), f - float(i)); }
     void main() { vec4 c = samp(vUv); if (c.a <= 1e-5) { fragColor = c; return; }
-      vec3 d = disp(c); fragColor = fromDisp(vec3(lk(d.r).r, lk(d.g).g, lk(d.b).b), clamp(lk(c.a).a, 0.0, 1.0)); }`,
+      vec3 d = disp(c); fragColor = fromDisp(vec3(lk(d.r).r, lk(d.g).g, lk(d.b).b), clamp(lk(c.a).a, 0.0, 1.0));
+      if (hdr) fragColor.rgb *= max(unpm(c), 1.0); }`,
   colorBalance: `uniform vec3 sh, md, hl; uniform bool pl;
     void main() { vec4 c = samp(vUv); if (c.a <= 1e-5) { fragColor = c; return; }
       vec3 d = disp(c); float l = lumD(d);
@@ -94,7 +96,7 @@ export function curveTable(pts: Curve | undefined, n = 256): Float32Array {
 }
 const lookup = (tab: Float32Array, v: number) => { const f = Math.min(1, Math.max(0, v)) * (tab.length - 1), i = Math.floor(f), j = Math.min(i + 1, tab.length - 1); return tab[i]! + (tab[j]! - tab[i]!) * (f - i); };
 
-export const color: Family<'gradientMap' | 'fill' | 'levels' | 'hueSat' | 'invert' | 'threshold' | 'posterize' | 'exposure' | 'curves' | 'colorBalance' | 'brightnessContrast' | 'leaveColor'> = {
+export const color: Family<'gradientMap' | 'fill' | 'levels' | 'hueSat' | 'invert' | 'threshold' | 'posterize' | 'exposure' | 'desaturate' | 'curves' | 'colorBalance' | 'brightnessContrast' | 'leaveColor'> = {
   glsl,
   run: {
     gradientMap: (fx, e, c, src, dst) => fx.draw('gradientMap', c, src, dst, { ...rampOf(e.stops), amount: e.amount ?? 1 }),
@@ -105,6 +107,7 @@ export const color: Family<'gradientMap' | 'fill' | 'levels' | 'hueSat' | 'inver
     threshold: (fx, e, c, src, dst) => fx.draw('threshold', c, src, dst, { level: e.level ?? 0.5, soft: e.soft ?? 0 }),
     posterize: (fx, e, c, src, dst) => fx.draw('posterize', c, src, dst, { levels: e.levels }),
     exposure: (fx, e, c, src, dst) => fx.draw('exposure', c, src, dst, { k: 2 ** e.stops }),
+    desaturate: (fx, e, c, src, dst) => fx.draw('desaturate', c, src, dst, { amount: clamp01(e.amount ?? 1), tint: linear(e.tint ?? '#fff') }),
     curves(fx, e, c, src, dst) {
       const lut = fx.dataTex(`curves:${JSON.stringify([e.rgb, e.r, e.g, e.b, e.a])}`, () => {
         const M = curveTable(e.rgb), ch = [e.r, e.g, e.b].map((k) => curveTable(k)), A = curveTable(e.a), d = new Float32Array(256 * 4);
@@ -113,7 +116,7 @@ export const color: Family<'gradientMap' | 'fill' | 'levels' | 'hueSat' | 'inver
         t.minFilter = t.magFilter = THREE.NearestFilter;
         return t;
       });
-      fx.draw('curves', c, src, dst, { lut });
+      fx.draw('curves', c, src, dst, { lut, hdr: !!e.hdr });
     },
     colorBalance: (fx, e, c, src, dst) => fx.draw('colorBalance', c, src, dst, { sh: e.shadows ?? [0, 0, 0], md: e.midtones ?? [0, 0, 0], hl: e.highlights ?? [0, 0, 0], pl: !!e.preserveLuminosity }),
     brightnessContrast: (fx, e, c, src, dst) => fx.draw('brightnessContrast', c, src, dst, { br: e.brightness ?? 0, ct: Math.max(-1, Math.min(0.99, e.contrast ?? 0)) }),
