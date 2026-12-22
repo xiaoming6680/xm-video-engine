@@ -11,6 +11,7 @@
 //   ?layers             图层系统和效果栈：3D 图层和摄像机、父子、fps、蒙版、效果、调整层、遮罩、回声、时间重映射，
 //                       外加一条跨切点的时间线效果条（engine/layers.ts、engine/effects.ts、scenes/demo_layers.ts）
 //   ?effects            效果栈：扭曲、转场、调色、图层样式、光，一格一个（engine/effects.ts、scenes/demo_effects.ts）
+//   ?look               镜头光学：新镜头进场、跳切闪、离场、换景时红绿蓝错开的重影（engine/look.ts、engine.ts 的 rgbTime、scenes/demo_look.ts）
 //   ?particles          粒子：喷泉、火花爆发、雪尘湍流、字散成粒子、3D 球面 + 摄像机、环和星芒（engine/particles.ts、scenes/demo_particles.ts）
 //   ?pathops            路径运算（圆角、收缩膨胀、扭转、锯齿、位移）、合并路径、运动路径 + 自动朝向（engine/pathops.ts、anim.ts motionPath）
 //   ?lights             灯光和投影：环境光、聚光灯（软影子）、平行光，材质的投影 / 接受 / 高光（layers.ts 的 lights、material）
@@ -37,9 +38,12 @@
 //   ?ref=ekg            2D 心电折线折进 3D 螺旋隧道：景深线、视线烟雾、俯冲后一路加速、朝消失点的放射模糊（kit/dofline.ts、smoke.ts、dive.ts）
 import type { TimelineEntry } from '../engine/engine';
 import type { AudioData } from '../engine/audio';
+import { develop, jumpFlash, leave } from '../engine/look';
 import { PDOOM_LOOK } from '../engine/post';
+import type { EffectList } from '../engine/effects';
 import { frameFrom } from '../engine/util';
 
+type At = [x: number, y: number, zoom: number];
 type E = (id: string, file: string, start: number, end: number, extra?: Partial<TimelineEntry>) => TimelineEntry;
 
 const REF: Record<string, number> = { boot: 2.7, stack: 2.6, rhythm: 3.6, kaleido: 3.1, record: 1.65, droste: 3.2, glitch: 1.65, crash: 8.1, invader: 3.05, stage: 4.0, typewarp: 4.0 };
@@ -69,6 +73,23 @@ export function demos(E0: E, au: AudioData): TimelineEntry[] | null {
       // the frame after the inverted one shakes (post as a function of time)
       post: (t) => (frameFrom(t, cut) === 1 ? { shake: [34, 0] } : {}),
     }];
+  }
+  if (q.has('look')) {
+    // 六刀，每个镜头 1.5 秒；第 3、4 个镜头之间换了地方，切点前后各 5 帧红绿蓝错开
+    const D = 1.5, wide: At = [960, 560, 1.04], near: At = [700, 620, 2];
+    const shot = (k: number, place: 'street' | 'lamp', at: At, title: string, note: string, linger: number, look: (t: number, t0: number, t1: number) => EffectList) => {
+      const t0 = k * D, t1 = t0 + D;
+      return E0(`look-${k + 1}`, 'demo_look', t0, t1, { params: { place, at, title, note, linger, look: (t: number) => look(t, t0, t1) } });
+    };
+    return [
+      shot(0, 'street', wide, '进场', "develop，leave 'noise'", 0.17, (t, a, b) => [...develop(t, a), ...leave(t, b, 'noise')]),
+      shot(1, 'street', near, '跳切闪', "jumpFlash，leave 'dots'", 0.17, (t, a, b) => [...jumpFlash(t, a), ...leave(t, b, 'dots')]),
+      shot(2, 'street', wide, '灰彩交替', 'jumpFlash blink，硬切走', 0, (t, a) => jumpFlash(t, a, { light: [1.5, 0.25], blur: [4.4, 0.37], gray: [0.92, 0], blink: [1, 3, 4], fringe: [5, 0.06], tear: [0.55, 0.04] })),
+      shot(3, 'lamp', wide, '错色重影', "rgbTime，leave 'gleam'", 0.29, (t, _a, b) => leave(t, b, 'gleam')),
+      shot(4, 'lamp', [1160, 470, 1.9], '灰着出来，一下跳成彩色', "develop hold，leave 'fling'", 0.25, (t, a, b) => [...develop(t, a, { over: 1.18, settle: 0.29, blur: [4, 0.42], gray: [0.95, 0.23], hold: 0.73 }), ...leave(t, b, 'fling')]),
+      shot(5, 'street', near, '压黑', "leave 'black'", 0.17, (t, _a, b) => leave(t, b, 'black')),
+      { id: 'look-ghost', start: 3 * D - 5 / 60, end: 3 * D + 5 / 60, rgbTime: { lag: 5 / 60, gray: 0.9 } },
+    ];
   }
   const sfx = q.get('sfx');
   if (sfx === 'showcase') return [E('sfx-a', 'demo', 0, 3), E('sfx-title', 'demo_sfx_title', 2, au.duration)];

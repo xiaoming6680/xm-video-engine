@@ -38,6 +38,13 @@ export interface TimelineEntry {
   /** What an effect clip's effects see outside the frame (default 'clamp': edge pixels repeat). */
   edge?: Edge;
   /**
+   * 效果条专用：红、绿、蓝取自先后三个时刻（红 t + lag、绿 t、蓝 t − lag），先各自压灰再叠。没变的地方还是灰的，变了的地方露出颜色；
+   * 盖住切点时，切点前后几帧里两个镜头各占一两个颜色，就是换景那一下的错色重影。在 effects 之前算，只有场景的画面错开。
+   *   { id: 'cut-ghost', start: cut - 0.09, end: cut + 0.09, rgbTime: { lag: 0.083, gray: 0.9 } }
+   * 这几帧要渲三遍；屏上有 stateful 场景时不起作用。
+   */
+  rgbTime?: RgbTime | ((t: number, lt: number) => RgbTime | null);
+  /**
    * Transition from the previous entry into this one over their overlap, instead of the crossfade: both pictures handed
    * over as layers (engine/layers.ts), placed however the function says. Called every frame (every sub-frame on
    * export) of the overlap with the song time and `x` = { from, to: the two whole frames as textures, lt: time since
@@ -67,10 +74,19 @@ export interface TimelineEntry {
   remap?: Key<number>[];
 }
 
+/** TimelineEntry.rgbTime：前后错开几秒；先压掉多少颜色（0–1，默认 0.9；0 = 三个通道原样错开）。 */
+export interface RgbTime { lag: number; gray?: number }
+
 /** What a TimelineEntry.transition gets each frame. */
 export interface TransitionFrames { from: THREE.Texture; to: THREE.Texture; lt: number; dur: number; p: number }
 
 interface Loaded { entry: TimelineEntry; scene: Scene | null; error?: string; lastT: number }
+
+/** 效果条这一刻的 rgbTime；没写、lag 是 0 就没有。 */
+const rgbTimeOf = (e: TimelineEntry, t: number): RgbTime | null => {
+  const s = typeof e.rgbTime === 'function' ? e.rgbTime(t, t - e.start) : e.rgbTime;
+  return s && s.lag > 0 ? s : null;
+};
 
 /** An entry's post overrides at song time t. */
 const entryPost = (e: TimelineEntry, t: number): PostOverrides => (typeof e.post === 'function' ? e.post(t, t - e.start) : e.post ?? {});
@@ -113,6 +129,10 @@ export class Engine {
   // effect clips (TimelineEntry.effects): their runner and two targets to ping-pong through
   private clipFx = new Fx();
   private clipRT = [makeRT(W, H, { depthBuffer: false }), makeRT(W, H, { depthBuffer: false })];
+  // rgbTime：三个时刻的画面各加进一个通道；用到才建
+  private ghostRT: THREE.WebGLRenderTarget | null = null;
+  private ghostPass: FSPass | null = null;
+  private warned = new Set<string>();
   // motion-blur sub-frame sums (float: up to hundreds of sub-frames), their average, and the error estimate
   private sumRT = makeRT(W, H, { depthBuffer: false, type: THREE.FloatType });
   private newRT = makeRT(W, H, { depthBuffer: false, type: THREE.FloatType });
@@ -129,7 +149,6 @@ export class Engine {
   // phosphor persistence (post.phosphor): the frame and the decaying earlier refreshes, max-combined
   private persist = [makeRT(W, H, { depthBuffer: false }), makeRT(W, H, { depthBuffer: false })];
   private persistPass: FSPass;
-  private persistWarned = false;
   private blit: FSPass;
   private xfade: FSPass;
   private accum: FSPass;
@@ -294,20 +313,29 @@ export class Engine {
    */
   prepare(t: number, dt = 1 / 60, samples: number | AdaptiveSampling = 1, shutter = 0.5): Promise<void> | null {
     const w = samples === 1 ? 0 : dt * shutter;
-    // (sub-frame times are clamped at 0 in render())
-    const t0 = Math.max(0, t - w / 2), t1 = Math.max(0, t + w / 2);
     const waits: Promise<void>[] = [];
-    for (const e of this.timeline) {
-      if (t1 < e.start || t0 >= e.end) continue;
-      const s = this.loaded.get(e.id)?.scene;
-      if (!s) continue;
-      const fail = (err: unknown) => console.error(`scene ${e.id} prepare error`, err);
-      try {
-        const p = s.prepare(t, Math.max(t0, e.start), Math.min(t1, e.end));
-        if (p) waits.push(p.catch(fail));
-      } catch (err) { fail(err); }
+    for (const c of this.timesFor(t)) {
+      // (sub-frame times are clamped at 0 in render())
+      const t0 = Math.max(0, c - w / 2), t1 = Math.max(0, c + w / 2);
+      for (const e of this.timeline) {
+        if (t1 < e.start || t0 >= e.end) continue;
+        const s = this.loaded.get(e.id)?.scene;
+        if (!s) continue;
+        const fail = (err: unknown) => console.error(`scene ${e.id} prepare error`, err);
+        try {
+          const p = s.prepare(c, Math.max(t0, e.start), Math.min(t1, e.end));
+          if (p) waits.push(p.catch(fail));
+        } catch (err) { fail(err); }
+      }
     }
     return waits.length ? Promise.all(waits).then(() => {}) : null;
+  }
+
+  /** The song times whose scenes the frame at t shows: t, and the two rgbTime reads around a cut. */
+  private timesFor(t: number): number[] {
+    const lags = this.timeline.filter((e) => !e.load && t >= e.start && t < e.end).map((e) => rgbTimeOf(e, t)?.lag ?? 0);
+    const lag = lags.find((d) => d > 0);
+    return lag ? [t, t + lag, Math.max(0, t - lag)] : [t];
   }
 
   private frameFor(e: TimelineEntry, ts: number, dt: number, seeked: boolean, preroll: boolean, under: THREE.Texture | null, tin: number, tout: number): Frame {
@@ -431,11 +459,7 @@ export class Engine {
   private phosphor(t: number, cur: THREE.Texture, p: number): THREE.Texture {
     const r = this.renderer, q = Math.min(p, 0.9);
     const on = this.timeline.filter((e) => t >= e.start - 0.1 && t < e.end);
-    if (on.some((e) => this.loaded.get(e.id)?.scene?.stateful)) {
-      if (!this.persistWarned) console.warn('phosphor persistence skipped: a stateful scene is on screen');
-      this.persistWarned = true;
-      return cur;
-    }
+    if (this.anyStateful(on, 'phosphor persistence')) return cur;
     const K = Math.min(6, Math.ceil(Math.log(0.03) / Math.log(q)));
     this.blit.u.src!.value = cur;
     this.blit.render(r, this.persist[0]!);
@@ -473,19 +497,81 @@ export class Engine {
     return m;
   }
 
+  /** Whether one of `on` integrates state (it cannot be rendered at another time); says once what is skipped for it. */
+  private anyStateful(on: TimelineEntry[], what: string) {
+    const st = on.find((e) => this.loaded.get(e.id)?.scene?.stateful);
+    if (st && !this.warned.has(what)) { this.warned.add(what); console.warn(`${what} skipped: '${st.id}' is stateful`); }
+    return !!st;
+  }
+
   /**
-   * Render and composite all scenes active at t into an HDR texture (no post). `dt` is the step handed to
-   * scenes (the frame step, or the sub-frame spacing); `seeked` says time jumped before this call.
+   * The entries on screen at t: decided by the frame's own time, so in a multi-sample render every sub-frame of a frame
+   * sees the same scenes, and a hard cut on a frame stays a cut instead of a half-and-half dissolve (AE: a layer starts
+   * on a frame). Each scene still gets the sub-frame's time, kept inside its own window.
+   */
+  private onAt(t: number) {
+    const tf = Number.isNaN(SUBFRAME.frame) ? t : SUBFRAME.frame;
+    return this.timeline.filter((e) => tf >= e.start && tf < e.end);
+  }
+
+  /**
+   * Everything on screen at t as one HDR texture (no post): the scenes, then the effect clips over them. `dt` is the
+   * step handed to scenes (the frame step, or the sub-frame spacing); `seeked` says time jumped before this call.
    */
   private composite(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; post: PostParams } {
-    const r = this.renderer;
+    const clips = this.onAt(t).filter((e) => !e.load);
+    let { outTex, post } = this.scenes(t, dt, seeked);
+    const split = clips.map((e) => rgbTimeOf(e, t)).find((s) => s);
+    if (split) outTex = this.splitTime(t, dt, outTex, split);
+    // effect clips: adjustment layers over the whole frame, across cuts
+    let k = 0;
+    for (const e of clips) {
+      post = { ...post, ...entryPost(e, t), ...this.urlPost };
+      const list = e.effects?.(t, t - e.start) ?? [];
+      if (!list.some(Boolean)) continue;
+      const dst = this.clipRT[k]!;
+      try {
+        this.clipFx.run(this.renderer, outTex, dst, list, { pxs: SCALE, edge: e.edge ?? 'clamp' });
+        outTex = dst.texture;
+        k ^= 1;
+      } catch (err) { console.error(`effect clip ${e.id} error`, err); }
+    }
+    return { outTex, post };
+  }
 
-    // which entries are on is decided by the frame's own time: in a multi-sample render every sub-frame of a frame sees
-    // the same scenes, so a hard cut on a frame stays a cut instead of a half-and-half dissolve (AE: a layer starts on a
-    // frame). Each scene still gets the sub-frame's time, kept inside its own window.
-    const tf = Number.isNaN(SUBFRAME.frame) ? t : SUBFRAME.frame;
-    const on = this.timeline.filter((e) => tf >= e.start && tf < e.end);
-    const active = on.filter((e) => e.load).sort((a, b) => a.start - b.start);
+  /** TimelineEntry.rgbTime：t + lag、t、t − lag 三个时刻的画面各进一个通道。`now` 是已经渲好的 t 时刻。 */
+  private splitTime(t: number, dt: number, now: THREE.Texture, s: RgbTime): THREE.Texture {
+    if (this.anyStateful(this.timeline.filter((e) => t + s.lag >= e.start && t - s.lag < e.end), 'rgbTime')) return now;
+    this.ghostRT ??= makeRT(W, H, { depthBuffer: false });
+    if (!this.ghostPass) {
+      this.ghostPass = new FSPass(`uniform sampler2D src; uniform vec3 mask; uniform float gray;
+        void main() { vec4 c = texture(src, vUv); fragColor = vec4(mix(c.rgb, vec3(luma(c.rgb)), gray) * mask, mask.g); }`,
+        { src: { value: null }, mask: { value: new THREE.Vector3() }, gray: { value: 0 } }, { blending: THREE.CustomBlending, transparent: true });
+      const m = this.ghostPass.mat;
+      m.blendSrc = m.blendDst = m.blendSrcAlpha = m.blendDstAlpha = THREE.OneFactor; // 三遍相加
+    }
+    const p = this.ghostPass;
+    clearRT(this.renderer, this.ghostRT, [0, 0, 0], 0);
+    const add = (tex: THREE.Texture, rgb: [number, number, number]) => {
+      p.u.src!.value = tex; (p.u.mask!.value as THREE.Vector3).set(...rgb); p.u.gray!.value = s.gray ?? 0.9;
+      p.render(this.renderer, this.ghostRT);
+    };
+    // （先抄 now：再渲别的时刻会用掉它所在的渲染目标）
+    add(now, [0, 1, 0]);
+    const { frame, t: sub } = SUBFRAME;
+    try {
+      for (const [d, rgb] of [[s.lag, [1, 0, 0]], [-s.lag, [0, 0, 1]]] as [number, [number, number, number]][]) {
+        SUBFRAME.frame = frame + d; SUBFRAME.t = sub + d;
+        add(this.scenes(Math.max(0, t + d), dt, false).outTex, rgb);
+      }
+    } finally { SUBFRAME.frame = frame; SUBFRAME.t = sub; }
+    return this.ghostRT.texture;
+  }
+
+  /** Render and composite the scenes active at t, transitions included. */
+  private scenes(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; post: PostParams } {
+    const r = this.renderer;
+    const active = this.onAt(t).filter((e) => e.load).sort((a, b) => a.start - b.start);
     let post: PostParams = { ...DEFAULT_POST };
     let under: THREE.Texture | null = null;
     let outTex: THREE.Texture | null = null;
@@ -548,20 +634,6 @@ export class Engine {
     });
 
     if (!outTex) { clearRT(r, this.rts[0]!, [0, 0, 0]); outTex = this.rts[0]!.texture; }
-    // effect clips: adjustment layers over the whole frame, across cuts
-    let k = 0;
-    for (const e of on) {
-      if (e.load) continue;
-      post = { ...post, ...entryPost(e, t), ...this.urlPost };
-      const list = e.effects?.(t, t - e.start) ?? [];
-      if (!list.some(Boolean)) continue;
-      const dst = this.clipRT[k]!;
-      try {
-        this.clipFx.run(r, outTex, dst, list, { pxs: SCALE, edge: e.edge ?? 'clamp' });
-        outTex = dst.texture;
-        k ^= 1;
-      } catch (err) { console.error(`effect clip ${e.id} error`, err); }
-    }
     return { outTex: outTex as THREE.Texture, post };
   }
 
