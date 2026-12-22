@@ -86,7 +86,8 @@
 // 性能：没有效果、蒙版的 Canvas / 纹理 / 纯色层直接一次合成；有效果的层多一张图层大小的渲染目标和每个效果的 pass。
 import * as THREE from 'three';
 import { FSPass, Layer2D, SCALE, W as CW, H as CH, clearRT, makeRT, rtScale, setRtScale, type BlendMode, type Compositor, type Lighting, type LightGPU, type MatteMode, type ShadowMap } from './gl';
-import { Fx, effectPad, linear, shiftEffect, type Edge, type Effect, type EffectList } from './effects';
+import { linear } from './color';
+import { Fx, effectPad, shiftEffect, type Edge, type Effect, type EffectList } from './effects';
 import { Path } from './shape';
 import { shutterT } from './util';
 import { Space, cameraPose, defaultZoom, projectComp, type Camera, type SpaceOpts } from './space';

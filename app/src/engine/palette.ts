@@ -1,4 +1,4 @@
-import { hexToLinear } from './util';
+import { fade, linear } from './color';
 
 // The project palette: every project sets its own colours here (the key names stay: glsl/common.ts bakes them into
 // GLSL constants C_INK, C_BONE, C_SIGNAL …). The defaults are neutral placeholders (greys and one plain blue),
@@ -19,12 +19,10 @@ export type PaletteKey = keyof typeof HEX;
 
 /** Linear RGB triplets for GL uniforms. */
 export const LIN: Record<PaletteKey, [number, number, number]> = Object.fromEntries(
-  Object.entries(HEX).map(([k, v]) => [k, hexToLinear(v)]),
+  Object.entries(HEX).map(([k, v]) => [k, linear(v)]),
 ) as Record<PaletteKey, [number, number, number]>;
 
-/** CSS rgba() for Canvas2D. */
+/** CSS rgba() for Canvas2D: a palette key, or any CSS colour, at opacity a. */
 export function rgba(key: PaletteKey | string, a = 1): string {
-  const hex = (HEX as Record<string, string>)[key] ?? key;
-  const n = parseInt(hex.replace('#', ''), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  return fade((HEX as Record<string, string>)[key] ?? key, a);
 }

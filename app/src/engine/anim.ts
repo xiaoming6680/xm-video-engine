@@ -28,6 +28,7 @@
 //   lerpZoom / kfz / zoomPath  缩放在对数空间插值（1→4 的一半是 2，速度感均匀）；两个视图之间平滑的缩放平移（van Wijk）
 //   lead / holdClock      镜头领先：看目标“将要到”的位置（高斯加权），停顿前镜头时钟先减到 0、停顿后追上
 //   monotone              单调样条：[时间, 进度] 关键点连成不过冲的曲线，同一个值重复两次 = 停顿
+import { css, linear } from './color';
 import { clamp, hash, lerp, TAU, type V2 } from './util';
 
 /** AE 式的时间缓动手柄：影响 0–1（AE 的 influence ÷ 100），速度是单位 / 秒。没写的一侧 = 影响 1/3、速度 0（AE 的缓动）。 */
@@ -142,25 +143,9 @@ export function kfp(t: number, keys: readonly Key<V2>[]): V2 {
   return { x: x!, y: y! };
 }
 
-const hex = (c: string): number[] => {
-  const s = c.replace('#', '');
-  const n = parseInt(s.length === 3 ? s.split('').map((ch) => ch + ch).join('') : s, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-};
-const toLin = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
-const toSrgb = (v: number) => Math.round(255 * clamp(v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
-
-/** Colour keys ('#rrggbb'), mixed in linear light (no muddy midpoints). Default mode 'lin'; 'hold' to switch. */
+/** Colour keys (CSS colours), mixed in linear light (no muddy midpoints). Default mode 'lin'; 'hold' to switch. */
 export function kfc(t: number, keys: readonly Key<string>[]): string {
-  const ks = keys.map(([kt, c, m]) => [kt, hex(c).map(toLin), m ?? 'lin'] as const);
-  const v = kfv(t, ks);
-  return `rgb(${toSrgb(v[0]!)},${toSrgb(v[1]!)},${toSrgb(v[2]!)})`;
-}
-
-/** Mix two '#rrggbb' colours in linear light. */
-export function mixColor(a: string, b: string, u: number): string {
-  const A = hex(a).map(toLin), B = hex(b).map(toLin);
-  return `rgb(${A.map((x, i) => toSrgb(lerp(x, B[i]!, u))).join(',')})`;
+  return css(kfv(t, keys.map(([kt, c, m]) => [kt, linear(c), m ?? 'lin'] as const)));
 }
 
 /**

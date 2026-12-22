@@ -12,9 +12,10 @@ import type * as THREE from 'three';
 import { Scene, type Cue, type Frame, type TrackPoint } from '../../engine/scene';
 import { Layer2D, W, H } from '../../engine/gl';
 import { F, font } from '../../engine/type';
+import { mixColor } from '../../engine/color';
 import { clamp, lerp, prog, shutterT, TAU, type V2 } from '../../engine/util';
 import {
-  E, bezier, kick, pop, hops, applySquash, stagger, kfz, lerpZoom, zoomPath, lead, holdClock, mixColor, applyCamera, toScreen,
+  E, bezier, kick, pop, hops, applySquash, stagger, kfz, lerpZoom, zoomPath, lead, holdClock, applyCamera, toScreen,
   type HopLeg, type View, type Key,
 } from '../kit/anim';
 import {

@@ -125,6 +125,7 @@
 //
 // 性能：每个效果一到几个全屏 pass；临时渲染目标按尺寸复用（Fx 自己的池）。模糊按半径自动选步长，大半径不会变慢很多。
 import * as THREE from 'three';
+import { linear, srgb } from './color';
 import { FSPass, SCALE, rtScale, setRtScale } from './gl';
 import type { ArrivalMap } from './arrival';
 import { Shatter, type ShatterPattern } from './shatter';
@@ -259,20 +260,6 @@ export function shiftEffect(e: Effect, dx: number, dy: number): Effect {
   const o: Record<string, unknown> = { ...e };
   for (const k of ks) { const p = o[k] as V2 | undefined; if (p) o[k] = [p[0] + dx, p[1] + dy]; }
   return o as Effect;
-}
-
-const tmpColor = new THREE.Color();
-/** CSS colour → sRGB 0..1 (alpha ignored). */
-export function srgb(css: string): [number, number, number] {
-  tmpColor.setStyle(css);
-  const o = { r: 0, g: 0, b: 0 };
-  tmpColor.getRGB(o, THREE.SRGBColorSpace);
-  return [o.r, o.g, o.b];
-}
-/** CSS colour → linear rgb (what Compositor's tint and clearRT take). */
-export function linear(css: string): [number, number, number] {
-  tmpColor.setStyle(css);
-  return [tmpColor.r, tmpColor.g, tmpColor.b];
 }
 
 // ---- shaders ---------------------------------------------------------------------------------------------------------

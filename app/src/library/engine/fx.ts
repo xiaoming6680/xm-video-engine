@@ -3,25 +3,19 @@
 // Colours and amounts are parameters; PAL is an example palette.
 import * as THREE from 'three';
 import { FSPass, Layer2D, W, H, makeRT } from '../../engine/gl';
-
-/** sRGB hex -> linear rgb. */
-export function lin(hex: string): [number, number, number] {
-  const n = parseInt(hex.replace('#', ''), 16);
-  const f = (v: number) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  return [f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)];
-}
+import { linear } from '../../engine/color';
 
 /** Example palette (cobalt, ultramarine, sky cyan, peach dawn, crimson). Projects define their own. */
 export const PAL = {
-  night: lin('#050c2a'),
-  ultra: lin('#0b1f66'),
-  cobalt: lin('#1b3fa0'),
-  sky: lin('#8fd6ff'),
-  pale: lin('#d8f0ff'),
-  peach: lin('#f2b8a8'),
-  gold: lin('#ffd59a'),
+  night: linear('#050c2a'),
+  ultra: linear('#0b1f66'),
+  cobalt: linear('#1b3fa0'),
+  sky: linear('#8fd6ff'),
+  pale: linear('#d8f0ff'),
+  peach: linear('#f2b8a8'),
+  gold: linear('#ffd59a'),
   white: [1, 1, 1] as [number, number, number],
-  crimson: lin('#d0202e'),
+  crimson: linear('#d0202e'),
 };
 
 const v3 = (c: [number, number, number]) => new THREE.Vector3(...c);

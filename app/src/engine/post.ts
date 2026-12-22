@@ -4,6 +4,7 @@
 // Every look is off by default (DEFAULT_POST): a scene comes out as drawn until it asks for bloom, grain, a shoulder …
 import * as THREE from 'three';
 import { FSPass, makeRT, W, H, SCALE } from './gl';
+import { parseColor, srgb, toLinear, type RGB } from './color';
 
 /**
  * The tone shoulders (linear HDR -> 0..1 linear), shared with the engine's sampling error estimate.
@@ -234,11 +235,8 @@ export function risoDrift(t: number, hits: readonly number[], max = 3.5, min = 0
   return min + (max - min) * u * u;
 }
 
-const hex3 = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-
 /** At most this many palette colours (the shader's uniform arrays). */
 export const PALETTE_MAX = 32;
-const srgbToLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 /** OKLab (Björn Ottosson) of a linear sRGB colour; the shader's oklab() is the same. */
 export function oklab(r: number, g: number, b: number): [number, number, number] {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
@@ -246,17 +244,14 @@ export function oklab(r: number, g: number, b: number): [number, number, number]
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
-/** A palette as the shader wants it: the valid '#rrggbb' / '#rgb' entries (others skipped, at most PALETTE_MAX), sRGB 0..1 and OKLab. */
-export function paletteSet(pal: unknown): { rgb: [number, number, number][]; lab: [number, number, number][] } {
-  const rgb: [number, number, number][] = [];
+/** A palette as the shader wants it: the entries that are colours (others skipped, at most PALETTE_MAX), sRGB 0..1 and OKLab. */
+export function paletteSet(pal: unknown): { rgb: RGB[]; lab: RGB[] } {
+  const rgb: RGB[] = [];
   for (const h of Array.isArray(pal) ? pal : []) {
-    if (typeof h !== 'string' || rgb.length >= PALETTE_MAX) continue;
-    const x = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(h.trim())?.[1];
-    if (!x) continue;
-    const six = x.length === 3 ? [...x].map((c) => c + c).join('') : x;
-    rgb.push(hex3(`#${six}`) as [number, number, number]);
+    const c = typeof h === 'string' && rgb.length < PALETTE_MAX ? parseColor(h) : null;
+    if (c) rgb.push([c[0], c[1], c[2]]);
   }
-  return { rgb, lab: rgb.map((c) => oklab(srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2]))) };
+  return { rgb, lab: rgb.map((c) => oklab(toLinear(c[0]), toLinear(c[1]), toLinear(c[2]))) };
 }
 
 // ---- paper texture (paperTex) ----
@@ -364,8 +359,8 @@ export function loadPaper(): Promise<boolean> {
  */
 function risoSet(k: number) {
   const set = RISO_INKS[Math.max(0, Math.min(RISO_INKS.length - 1, Math.round(k)))]!;
-  const paper = hex3(set.paper);
-  const inks = set.inks.map(hex3);
+  const paper = srgb(set.paper);
+  const inks = set.inks.map(srgb);
   // columns: each ink's density per channel
   const A = inks.map((c) => c.map((v, ch) => Math.log(Math.max(v, 0.02) / paper[ch]!)));
   const n = A.length;

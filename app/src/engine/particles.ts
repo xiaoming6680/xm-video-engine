@@ -32,6 +32,7 @@
 //   spin 0、spinRandom 0（度 / 秒，转贴图和方块）、streak 0（沿屏幕上的运动拉长：1 ≈ 30 fps 下一帧走的距离）、
 //   blend 'add' | 'normal'（粒子之间怎么叠；整层怎么叠到合成上看图层的 mode）
 import * as THREE from 'three';
+import { srgb } from './color';
 import { mulberry32 } from './util';
 import { W, H } from './gl';
 import type { Space } from './space';
@@ -92,9 +93,6 @@ export interface ParticleOpts {
 
 const SHAPES = { glow: 0, dot: 1, square: 2, ring: 3, star: 4 } as const;
 const DEG = Math.PI / 180;
-
-const tmpC = new THREE.Color();
-const disp = (css: string): V3 => { tmpC.setStyle(css); const o = { r: 0, g: 0, b: 0 }; tmpC.getRGB(o, THREE.SRGBColorSpace); return [o.r, o.g, o.b]; };
 
 /** Piecewise-linear values over life → 8 floats + count. */
 function overLife(v: readonly number[] | undefined, d: readonly number[]) {
@@ -321,7 +319,7 @@ export class Particles {
         uSize: { value: o.size ?? 8 }, uOpacity: { value: o.opacity ?? 1 }, uStreak: { value: Math.max(0, o.streak ?? 0) },
         uPpm: { value: 100 }, uHue: { value: (o.hueRandom ?? 0) * DEG }, uGrav: { value: new THREE.Vector3(...grav) }, uFlat: { value: !!o.flat },
         uSizeOL: { value: so.vals }, uSizeN: { value: so.n }, uOpOL: { value: oo.vals }, uOpN: { value: oo.n },
-        cols: { value: Array.from({ length: 8 }, (_, i) => new THREE.Vector3(...disp(st[Math.min(i, st.length - 1)]![1]))) },
+        cols: { value: Array.from({ length: 8 }, (_, i) => new THREE.Vector3(...srgb(st[Math.min(i, st.length - 1)]![1]))) },
         pos: { value: Array.from({ length: 8 }, (_, i) => st[Math.min(i, st.length - 1)]![0]) }, ns: { value: st.length },
         uShape: { value: SHAPES[o.shape ?? 'glow'] }, uFeather: { value: o.feather ?? 0.1 },
         uHasSprite: { value: !!o.sprite }, uSprite: { value: o.sprite ?? null },

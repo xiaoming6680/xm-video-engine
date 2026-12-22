@@ -23,6 +23,7 @@
 //   fuiPanel    FUI 面板框：编号、解码标签、中文副标、画出来的标题线、左竖线、角标
 //   hitT        重击帧关快门：在 hits 里任一时刻所在的那一帧，返回这一帧的单一时刻（shutterT(t, 0)）
 import { F, font } from '../../engine/type';
+import { fade } from '../../engine/color';
 import { frameIdx, clamp, ease, lerp, smoothstep, hash, shutterT } from '../../engine/util';
 
 type Ctx = CanvasRenderingContext2D;
@@ -285,17 +286,6 @@ export function decode(t: number, t0: number, text: string, o: DecodeOpts = {}):
 export const rollDigits = (t: number, t0: number, text: string, id = 0, dur = 0.2) =>
   decode(t, t0, text, { id, dur, glyphs: '0123456789', keep: /[^0-9]/ });
 
-function withAlpha(col: string, a: number): string {
-  const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(col.trim());
-  if (h) {
-    const s = h[1]!.length === 3 ? h[1]!.split('').map((x) => x + x).join('') : h[1]!, n = parseInt(s, 16);
-    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-  }
-  const m = /^rgba?\(([^)]+)\)$/i.exec(col.trim());
-  if (m) { const [r, g, b] = m[1]!.split(',').map((x) => x.trim()); return `rgba(${r},${g},${b},${a})`; }
-  return col;
-}
-
 export interface GlowOpts {
   color?: string;
   /** Strength of the glow (0..1, 0.6) in `glowColor` (the type's colour), its blur (px, 4 ≈ the reference's 1.5 / 3 px taps). */
@@ -333,7 +323,7 @@ export function glowText(c: Ctx, fnt: string, text: string, x: number, y: number
     }
     c.globalAlpha = ga; c.fillStyle = col;
     const g = o.glow ?? 0.6;
-    if (g > 0) { c.shadowColor = withAlpha(o.glowColor ?? col, clamp(g)); c.shadowBlur = o.glowR ?? 4; }
+    if (g > 0) { c.shadowColor = fade(o.glowColor ?? col, clamp(g)); c.shadowBlur = o.glowR ?? 4; }
     c.fillText(text, x, y);
   }
   c.restore();
