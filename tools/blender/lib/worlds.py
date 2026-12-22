@@ -4,6 +4,7 @@ import math
 import bpy
 
 from .color import rgba
+from .graph import calc
 from .keyframes import drive_time, held_keys
 from .materials import smooth_range
 
@@ -94,19 +95,6 @@ def studio_strips(strips=STRIPS, color='#FFD9A8', strength=1.0, spin=0.0, wash=0
     for n in list(nt.nodes):
         nt.nodes.remove(n)
     N, L = nt.nodes, nt.links
-
-    def math_node(op, a=None, b=None):
-        m = N.new('ShaderNodeMath')
-        m.operation = op
-        for i, v in enumerate((a, b)):
-            if v is None:
-                continue
-            if isinstance(v, (int, float)):
-                m.inputs[i].default_value = v
-            else:
-                L.new(v, m.inputs[i])
-        return m.outputs[0]
-
     tc = N.new('ShaderNodeTexCoord')
     vec = tc.outputs['Generated']                    # world 里 Generated 是视线方向
     if spin:
@@ -117,20 +105,20 @@ def studio_strips(strips=STRIPS, color='#FFD9A8', strength=1.0, spin=0.0, wash=0
         vec = rot.outputs['Vector']
     sp = N.new('ShaderNodeSeparateXYZ')
     L.new(vec, sp.inputs[0])
-    az = math_node('ARCTAN2', sp.outputs['Y'], sp.outputs['X'])
+    az = calc(nt, 'ARCTAN2', sp.outputs['Y'], sp.outputs['X'])
     total = None
     for deg, half, gain in strips:
         wr = N.new('ShaderNodeMath')
         wr.operation = 'WRAP'
-        L.new(math_node('SUBTRACT', az, math.radians(deg)), wr.inputs[0])
+        L.new(calc(nt, 'SUBTRACT', az, math.radians(deg)), wr.inputs[0])
         wr.inputs[1].default_value, wr.inputs[2].default_value = -math.pi, math.pi
-        d = math_node('ABSOLUTE', wr.outputs[0])
+        d = calc(nt, 'ABSOLUTE', wr.outputs[0])
         s = smooth_range(N, L, d, math.radians(half), math.radians(half * 0.45), 0.0, gain)
-        total = s if total is None else math_node('ADD', total, s)
+        total = s if total is None else calc(nt, 'ADD', total, s)
     sn = [math.sin(math.radians(e)) for e in elev]
-    band = math_node('MULTIPLY', smooth_range(N, L, sp.outputs['Z'], sn[0], sn[1], 0.0, 1.0),
+    band = calc(nt, 'MULTIPLY', smooth_range(N, L, sp.outputs['Z'], sn[0], sn[1], 0.0, 1.0),
                      smooth_range(N, L, sp.outputs['Z'], sn[3], sn[2], 0.0, 1.0))
-    lum = math_node('MULTIPLY', band, math_node('ADD', total, wash))
+    lum = calc(nt, 'MULTIPLY', band, calc(nt, 'ADD', total, wash))
     gain = N.new('ShaderNodeMath')
     gain.operation = 'MULTIPLY'
     L.new(lum, gain.inputs[0])

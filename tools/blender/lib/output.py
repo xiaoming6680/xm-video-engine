@@ -26,10 +26,14 @@ def pick_device(want=None):
     return 'CPU'
 
 
-def setup_render(fps=60, res=(1920, 1080), pct=100, samples=128, threshold=0.01, min_samples=32, transparent=False,
-                 mblur=True, shutter=0.5, view='Khronos PBR Neutral', exposure=0.0, denoise=True, device=None, haze=None):
+def setup_render(fps=60, res=(1920, 1080), pct=100, samples=128, threshold=0.01, min_samples=32, transparent=False, glass=False,
+                 mblur=True, shutter=0.5, view='Khronos PBR Neutral', linear=False, exposure=0.0, denoise=True, device=None, haze=None):
     """Cycles + GPU + OIDN（带反照率和法线，ACCURATE 预滤波：比只给 RGB 的逐帧去噪稳，不容易闪）。
-    运动模糊快门按帧算，0.5 = 半帧、以这一帧为中心（和引擎导出的默认 --shutter 0.5 一致）。"""
+      mblur、shutter  运动模糊：快门按帧算，0.5 = 半帧、以这一帧为中心（和引擎导出的默认 --shutter 0.5 一致）；mblur=False 关掉
+      transparent     透明底（没有东西的地方透出合成里的后景）；glass=True 玻璃后面也透（粗糙度 0.1 以下的才算透明）
+      view、linear    色调映射（Khronos PBR Neutral / AgX / Filmic / Standard）；linear=True 不映射，存场景线性值
+      haze            深度雾 dict(color, start, depth, amount)
+    玻璃叠好几层时厚处会发黑，在 build 里把 scene.cycles 的 transmission_bounces、transparent_max_bounces 调到 16 上下。"""
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     dev = pick_device(device)
@@ -65,6 +69,7 @@ def setup_render(fps=60, res=(1920, 1080), pct=100, samples=128, threshold=0.01,
     cy.blur_glossy = 0.8
     cy.filter_width = 1.5
     sc.render.film_transparent = transparent
+    cy.film_transparent_glass = glass
     sc.render.use_motion_blur = mblur
     sc.render.motion_blur_shutter = shutter
     sc.render.motion_blur_position = 'CENTER'
@@ -75,7 +80,8 @@ def setup_render(fps=60, res=(1920, 1080), pct=100, samples=128, threshold=0.01,
     sc.view_settings.look = 'None'
     sc.view_settings.exposure = 0.0
     sc.view_settings.gamma = 1.0
-    tone_compositor(sc, view, exposure, haze)
+    sc.render.compositor_device = sc.render.compositor_denoise_device = 'CPU' if dev == 'CPU' else 'GPU'
+    tone_compositor(sc, view, exposure, haze, linear)
     out_png(sc)
     return sc
 

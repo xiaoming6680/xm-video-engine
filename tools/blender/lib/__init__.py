@@ -3,7 +3,7 @@
 
   songdata     项目根目录、拍 / 小节 / 段落 / 歌词行的时间（Project）、歌曲时间 ↔ 帧号（frame_of）
   output       渲染设置：显卡、采样、降噪、运动模糊、透明底（setup_render），存 PNG / EXR
-  comp         合成器：曝光、深度雾、色调映射
+  comp         合成器：曝光、深度雾、色调映射（透明边不偏色）
   materials    材质：糖果、镀铬、木纹、贴图、发光，粗糙度噪声、接触压暗
   shapes       几何：带倒角的盒子、圆柱、圆角板、字、软管、无缝背景
   lights       灯、只给反射看的卡片、可控落影
@@ -12,6 +12,7 @@
   keyframes    整段一次写进关键帧，节点插槽按帧换值、随时间走
   ease         缓动、分段插值、带种子的随机
   color        十六进制颜色 → 线性
+  graph        接节点的小工具
 """
 from . import songdata as _songdata
 from .cameras import cam_quat, camera, hand, look_at, project, vfov
