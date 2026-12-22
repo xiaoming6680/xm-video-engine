@@ -1,10 +1,11 @@
-# 合成器：曝光 → 深度雾 → 色调映射。
+# 合成器：整图走 曝光 → 深度雾 → 色调映射。分灯光组的那几路在 lightgroups.py。
 # 显示变换在合成器里做（场景线性 → 色调映射 → 再解回线性），颜色管理用 Standard：
 # 这样 PNG 是映射后的画面，EXR 存的是映射后画面的线性值（半浮点，引擎 plate.ts 当线性读、自己转 sRGB），两者看起来一样，
 # 而 EXR 不会像 8 位 PNG 那样在后期调色时出色带。
 # 透明底：渲出来的颜色已经乘过透明度，映射又是非线性的，直接映射的话半透明边缘的颜色和中间对不上（Khronos 下红多两成、
 # 蓝少三成，叠到亮底上是一圈彩边）。所以先除回原色、映射、再乘回去。只这样做，透明底上的玻璃高光会没掉：它的透明度只有百分之几、
 # 亮度却有好几倍白，映射完一乘就黑了。所以除回原色后只认到 COVER 倍白，超出的当成叠在透明东西上的光，另外映射再加回去。
+# engine/plate.ts 的 tone 是同一套算法，改一边要改另一边。
 import bpy
 
 from .color import rgba
@@ -30,7 +31,7 @@ def new_tree(sc):
 
 
 def haze_parts(sc, tree, haze):
-    """深度雾：(比例, 雾的颜色) 两个插槽。比例用 mist 通道（world.mist_settings 的 start / depth，线性）。"""
+    """深度雾：(比例, 雾的颜色) 两个插槽，整图和各灯光组共用。比例用 mist 通道（world.mist_settings 的 start / depth，线性）。"""
     if 'haze' not in tree.nodes:
         sc.view_layers[0].use_pass_mist = True
         w = sc.world or bpy.data.worlds.new('world')
@@ -91,7 +92,7 @@ def tone_compositor(sc, view='Khronos PBR Neutral', exposure=0.0, haze=None, lin
 
 
 def set_exposure(ev):
-    """改曝光（EV）。"""
+    """改曝光（EV），整图和各灯光组一起改。"""
     tree = bpy.data.node_groups.get(TREE)
     for n in tree.nodes if tree else ():
         if n.name.startswith('exposure'):

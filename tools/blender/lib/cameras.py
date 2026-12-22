@@ -12,14 +12,14 @@ def look_at(ob, target, track='-Z'):
     ob.rotation_euler = d.to_track_quat(track, 'Y').to_euler()
 
 
-def camera(name='cam', lens=50, sensor=36, fstop=2.0, focus=None, clip=(0.05, 200)):
+def camera(name='cam', lens=50, sensor=36, fstop=2.0, focus=None, clip=(0.05, 200), dof=True):
     """相机：传感器按宽度算（sensor_fit = HORIZONTAL，cam.json 里的竖直视角按这个换算）。"""
     cd = bpy.data.cameras.new(name)
     cd.lens = lens
     cd.sensor_width = sensor
     cd.sensor_fit = 'HORIZONTAL'
     cd.clip_start, cd.clip_end = clip
-    cd.dof.use_dof = True
+    cd.dof.use_dof = dof
     cd.dof.aperture_fstop = fstop
     cd.dof.aperture_blades = 7
     cd.dof.aperture_rotation = math.radians(12)
