@@ -35,15 +35,15 @@ export default class DemoRelight extends Scene {
 
   override prepare(t: number, t0: number, t1: number) { return this.set?.prepare(t, t0, t1); }
 
-  /** Each group's light at song time t. */
-  private gains(t: number, kick: number): Gains {
-    const a = this.ctx.audio, beat = Math.floor(a.beatAt(t) + 1e-4), inBar = (a.beatAt(t) / 4) % 1;
+  /** Each group's light at song time t (the frame's own time: by sub-frame, the frame a kick lands on would be half lit). */
+  private gains(t: number): Gains {
+    const a = this.ctx.audio, kick = a.hit('kick', t, 0.12), beat = Math.floor(a.beatAt(t) + 1e-4), inBar = (a.beatAt(t) / 4) % 1;
     return { sun: 1.1 - 0.9 * inBar, lamps: 0.15 + 2.6 * kick, neon: { gain: 0.9 + 0.8 * kick, color: NEON[((beat % 4) + 4) % 4] }, ...this.fixed };
   }
 
   render(f: Frame, out: THREE.WebGLRenderTarget): PostOverrides {
     clearRT(this.ctx.renderer, out, [0, 0, 0]);
-    const g = this.gains(shutterT(f.t, 0), f.a.kick);
+    const g = this.gains(shutterT(f.t, 0));
     this.set?.draw(this.ctx.comp, out, f.t, g);
     this.panel(g);
     this.ctx.comp.draw(this.ctx.renderer, this.layer.upload(), out);

@@ -23,10 +23,11 @@
 //
 //   hall = await loadPlateSet(this.ctx.renderer, '/assets/blender/hall');                       // init 里；读 frames.json、cam.json
 //   prepare(t, t0, t1) { return this.hall.prepare(t, t0, t1); }
-//   render(f, out) { this.hall.draw(this.ctx.comp, out, f.t, { lamps: 1 + 2 * kick(f.t), sun: 0.4, neon: { gain: 2, color: '#ff4060' } }); }
-//   comp.layers = [{ name: 'hall', footage: this.hall.lit((t) => ({ lamps: 1 + 2 * kick(t) })), effects: […] }];   // 或当一个图层
+//   render(f, out) { this.hall.draw(this.ctx.comp, out, f.t, { lamps: 1 + 2 * kick(shutterT(f.t, 0)), sun: 0.4, neon: { gain: 2, color: '#ff4060' } }); }
+//   comp.layers = [{ name: 'hall', footage: this.hall.lit((t) => ({ lamps: 1 + 2 * kick(shutterT(t, 0)) })), effects: […] }];   // 或当一个图层
 //
 //   没写的组按 1（渲出来多亮就多亮）。颜色是乘上去的，想在合成时随便换颜色的灯，渲的时候用白光。
+//   卡在拍子上的闪，亮度按这一帧自己的时刻取（shutterT(t, 0)）：按子帧取的话，落拍那一帧只有一半子帧是亮的，闪晚一帧才到顶。
 //   渲的时候没写 linear 的镜头，相加后按 Khronos PBR Neutral 映射，和不分组渲出来一个样子；写了 linear 的不映射，自己在后期压高光。
 //   帧号是歌曲帧号：默认第 n 帧在歌曲第 n / fps 秒。放进从镜头开头起算时间的合成（Comp 的 start）里，给 { at: 0 }。
 //
