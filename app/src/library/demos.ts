@@ -38,7 +38,7 @@
 //   ?ref=ekg            2D 心电折线折进 3D 螺旋隧道：景深线、视线烟雾、俯冲后一路加速、朝消失点的放射模糊（kit/dofline.ts、smoke.ts、dive.ts）
 import type { TimelineEntry } from '../engine/engine';
 import type { AudioData } from '../engine/audio';
-import { develop, jumpFlash, leave } from '../engine/look';
+import { blaze, clash, develop, flare, jumpFlash, leave } from '../engine/look';
 import { PDOOM_LOOK } from '../engine/post';
 import type { EffectList } from '../engine/effects';
 import { frameFrom } from '../engine/util';
@@ -75,19 +75,22 @@ export function demos(E0: E, au: AudioData): TimelineEntry[] | null {
     }];
   }
   if (q.has('look')) {
-    // 六刀，每个镜头 1.5 秒；第 3、4 个镜头之间换了地方，切点前后各 5 帧红绿蓝错开
-    const D = 1.5, wide: At = [960, 560, 1.04], near: At = [700, 620, 2];
-    const shot = (k: number, place: 'street' | 'lamp', at: At, title: string, note: string, linger: number, look: (t: number, t0: number, t1: number) => EffectList) => {
+    // 每个镜头 1.5 秒；第 3、4 个镜头之间换了地方，切点前后各 5 帧红绿蓝错开
+    const D = 1.5, wide: At = [960, 560, 1.04], near: At = [700, 620, 2], lampNear: At = [1160, 470, 1.9];
+    const shot = (k: number, place: 'street' | 'lamp', at: At, title: string, note: string, look: (t: number, t0: number, t1: number) => EffectList, more: Record<string, unknown> = {}) => {
       const t0 = k * D, t1 = t0 + D;
-      return E0(`look-${k + 1}`, 'demo_look', t0, t1, { params: { place, at, title, note, linger, look: (t: number) => look(t, t0, t1) } });
+      return E0(`look-${k + 1}`, 'demo_look', t0, t1, { params: { place, at, title, note, linger: 0.17, ...more, look: (t: number) => look(t, t0, t1) } });
     };
     return [
-      shot(0, 'street', wide, '进场', "develop，leave 'noise'", 0.17, (t, a, b) => [...develop(t, a), ...leave(t, b, 'noise')]),
-      shot(1, 'street', near, '跳切闪', "jumpFlash，leave 'dots'", 0.17, (t, a, b) => [...jumpFlash(t, a), ...leave(t, b, 'dots')]),
-      shot(2, 'street', wide, '灰彩交替', 'jumpFlash blink，硬切走', 0, (t, a) => jumpFlash(t, a, { light: [1.5, 0.25], blur: [4.4, 0.37], gray: [0.92, 0], blink: [1, 3, 4], fringe: [5, 0.06], tear: [0.55, 0.04] })),
-      shot(3, 'lamp', wide, '错色重影', "rgbTime，leave 'gleam'", 0.29, (t, _a, b) => leave(t, b, 'gleam')),
-      shot(4, 'lamp', [1160, 470, 1.9], '灰着出来，一下跳成彩色', "develop hold，leave 'fling'", 0.25, (t, a, b) => [...develop(t, a, { over: 1.18, settle: 0.29, blur: [4, 0.42], gray: [0.95, 0.23], hold: 0.73 }), ...leave(t, b, 'fling')]),
-      shot(5, 'street', near, '压黑', "leave 'black'", 0.17, (t, _a, b) => leave(t, b, 'black')),
+      shot(0, 'street', wide, '进场', "develop，leave 'noise'", (t, a, b) => [...develop(t, a), ...leave(t, b, 'noise')], { soften: true }),
+      shot(1, 'street', near, '跳切闪', "jumpFlash，leave 'dots'", (t, a, b) => [...jumpFlash(t, a), ...leave(t, b, 'dots')]),
+      shot(2, 'street', wide, '灰彩交替', 'jumpFlash blink，硬切走', (t, a) => jumpFlash(t, a, { light: [1.5, 0.25], blur: [4.4, 0.37], gray: [0.92, 0], blink: [1, 3, 4], fringe: [5, 0.06], tear: [1, 0.06] }), { linger: 0 }),
+      shot(3, 'lamp', wide, '错色重影', "rgbTime，leave 'gleam'", (t, _a, b) => leave(t, b, 'gleam'), { linger: 0.29 }),
+      shot(4, 'lamp', lampNear, '灰着出来，一下跳成彩色', "develop hold，leave 'fling'", (t, a, b) => [...develop(t, a, { dark: 0.1, over: 1.18, settle: 0.29, blur: [4, 0.42], gray: [0.95, 0.23], hold: 0.73 }), ...leave(t, b, 'fling')], { soften: true, linger: 0.25 }),
+      shot(5, 'street', near, '压黑', "leave 'black'", (t, _a, b) => leave(t, b, 'black')),
+      shot(6, 'lamp', wide, '冲到过亮，散完回闪', "flare，leave 'noise' back", (t, a, b) => [...flare(t, a, { tear: [1, 0.06] }), ...leave(t, b, 'noise', { back: [0, 0.3, 0.55] })], { soften: true, linger: 0.29 }),
+      shot(7, 'lamp', lampNear, '切进来就过曝', 'blaze；字印进画面 overlay', (t, a) => blaze(t, a), { linger: 0, overlay: true }),
+      shot(8, 'street', wide, '单色扫过整屏', 'clash，差值', (t, a) => clash(t, a + 0.5, { steps: [[0, 1], [-64, 0.4], [30, 0.6]] }), { linger: 0 }),
       { id: 'look-ghost', start: 3 * D - 5 / 60, end: 3 * D + 5 / 60, rgbTime: { lag: 5 / 60, gray: 0.9 } },
     ];
   }

@@ -1,11 +1,11 @@
 // 镜头光学示例（?look）：engine/look.ts 的进场、跳切闪、离场，和时间线条目的 rgbTime（换景时红绿蓝错开的重影）。
-// 六个短镜头，在两幅画之间来回；角上的字说明这一刀用了什么。字在调整层上面：画面糊、灰、散掉的时候字不受影响，画面走了它还多亮一会儿。
+// 几个短镜头，在两幅画之间来回；角上的字说明这一刀用了什么。字在调整层上面：画面糊、灰、散掉的时候字不受影响，画面走了它还多亮一会儿。
 // 时间线在 demos.ts，这里只管画：params.place 是哪幅画，params.at 是取景 [x, y, 放大倍数]，params.look 是 (t) => 效果列表，
-// params.linger 是离场的秒数。
+// params.linger 是离场的秒数，params.soften 是从黑里亮起来的镜头（字虚头四帧），params.overlay 是把字印进画面。
 import type * as THREE from 'three';
 import { Scene, type Frame } from '../../engine/scene';
 import { Comp } from '../../engine/layers';
-import { linger } from '../../engine/look';
+import { linger, soften } from '../../engine/look';
 import { F, font } from '../../engine/type';
 import { H, W } from '../../engine/gl';
 import { mulberry32 } from '../../engine/util';
@@ -36,16 +36,22 @@ export default class DemoLook extends Scene {
   grade = this.ctx.takeGrade();
 
   override init() {
-    const p = this.ctx.params as { place: 'street' | 'lamp'; at: [number, number, number]; look: (t: number) => EffectList; title: string; note: string; linger: number };
+    const p = this.ctx.params as { place: 'street' | 'lamp'; at: [number, number, number]; look: (t: number) => EffectList; title: string; note: string; linger: number; soften?: boolean; overlay?: boolean };
     const { start, end } = this.ctx, [x, y, zoom] = p.at;
     this.comp.layers = [
       { name: 'place', draw: p.place === 'lamp' ? lamp : street, cache: 'static', anchor: [x, y], scale: (t) => zoom * (1 + 0.05 * (t - start)) },
       { name: 'look', adjustment: true, effects: (t) => [...this.grade.effects(), ...p.look(t)] },
       {
-        name: 'title', motionBlur: false, opacity: (t) => (p.linger ? linger(t, end, p.linger) : 1), draw: (c) => {
+        name: 'title', motionBlur: false, opacity: (t) => (p.linger ? linger(t, end, p.linger) : 1),
+        effects: (t) => (p.soften ? soften(t, start) : []), draw: (c) => {
           c.fillStyle = '#ffffff'; c.textBaseline = 'alphabetic';
           c.font = font(F.sans(800), 64); c.fillText(p.title, 90, H - 128);
           c.font = font(F.mono(400), 25); c.fillText(p.note, 92, H - 82);
+        },
+      },
+      {
+        name: 'printed', visible: !!p.overlay, mode: 'overlay', motionBlur: false, draw: (c) => {
+          c.fillStyle = '#ffffff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = font(F.sans(900), 300); c.fillText('OVERLAY', W / 2, H * 0.4);
         },
       },
     ];

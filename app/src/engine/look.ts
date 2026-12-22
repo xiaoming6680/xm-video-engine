@@ -9,11 +9,16 @@
 //
 //   // 只管画面、不管字：Comp 里放一个调整层，字放在它上面
 //   { name: 'look', adjustment: true, effects: (t) => [...develop(t, t0), ...leave(t, t1, 'dots')] },
-//   // 字比画面晚走：画面黑了，它还亮一两帧
-//   { name: 'title', opacity: (t) => linger(t, t1) },
+//   // 字比画面晚走：画面黑了，它还亮一两帧；从黑里亮起来的镜头，字只虚头四帧
+//   { name: 'title', opacity: (t) => linger(t, t1), effects: (t) => soften(t, t0) },
+//
+// 字和画面：跳切时字一帧都不虚，画面散成网点时字是完整的，明暗自己走，所以字放在调整层上面，不跟着画面过镜头。
+// 字要印进画面里，把字层的 mode 设成 'overlay'：底下黑的地方看不见，中灰处最浓，过曝的地方又没了。
+//
+// 整屏的闪（反相、满屏的 clash、连着的 jumpFlash）一秒不要超过三次，这是防光敏癫痫的安全线（tools/qa 的体检会查）。
 //
 // 时间：t 和 t0 / t1 用同一个钟就行（效果条里是歌曲秒，图层里是合成时间）。t0 之前、t1 之后返回空列表；切点那一帧的子帧都算切点之后，
-// 不会半帧有闪、半帧没有。噪点、撕裂的种子按帧换，一帧里不变。
+// 不会半帧有闪、半帧没有。噪点每帧换一次，撕裂的花纹每秒换 24 次，一帧里都不变。写「第几帧」的参数都按 24 帧每秒数。
 //
 // 换景时红绿蓝错开的重影要拿到别的时刻的画面，效果做不到，写在时间线条目上：
 //   { id: 'cut-ghost', start: cut - 0.09, end: cut + 0.09, rgbTime: { lag: 0.083, gray: 0.9 } }      （engine.ts 的 TimelineEntry.rgbTime）
@@ -35,8 +40,10 @@ export function line(x: number, pts: readonly (readonly [number, number])[]): nu
 const fall = (u: number, f: Fall, rest = 0) => (f[1] > 0 ? line(u, [[0, f[0]], [f[1], rest]]) : rest);
 /** 从 t0 起过了多久；这一帧还在 t0 之前是 null。 */
 const since = (t: number, t0: number) => (shutterT(t, 0) < t0 - 1e-6 ? null : Math.max(0, t - t0));
-/** 这一帧的序号（60 帧每秒），同一帧的子帧拿到同一个：噪点、撕裂的种子。 */
-const tick = (t: number) => Math.floor(shutterT(t, 0) * 60 + 1e-6);
+/** 这一帧的序号，同一帧的子帧拿到同一个：噪点（每秒 60 次）、撕裂花纹（24 次）的种子。 */
+const tick = (t: number, rate = 60) => Math.floor(shutterT(t, 0) * rate + 1e-6);
+/** 从 t0 起是第几格（24 格每秒，0 起）。 */
+const cel = (t: number, t0: number) => Math.floor((shutterT(t, 0) - t0) * 24 + 1e-6);
 const stops = (gain: number) => Math.log2(Math.max(gain, 1e-4));
 
 interface Lines {
@@ -46,7 +53,7 @@ interface Lines {
   gray: Fall;
   /** 红蓝错开（越靠边越多）：[四角处几 px, 几秒收拢]。建议 [5, 0.06]。 */
   fringe: Fall;
-  /** 撕裂：[力度 0–1, 几秒停]。只该有一两帧，建议 [0.55, 0.04]。 */
+  /** 撕裂：[力度 0–1, 几秒停]。只该有一两帧，建议 [1, 0.06]。 */
   tear: Fall;
 }
 /** 几条线在这一刻的样子 → 效果列表；到了平常值的不放进去（一个 pass 都不多）。 */
@@ -57,7 +64,7 @@ function lines(t: number, u: number, light: number, gray: number, o: Lines): Eff
     gray > 1e-3 && { type: 'desaturate', amount: gray },
     Math.abs(light - 1) > 1e-3 && { type: 'exposure', stops: stops(light) },
     Math.abs(fringe) > 0.05 && { type: 'radialSplit', amount: fringe },
-    tear > 1e-3 && { type: 'tear', amount: tear, seed: tick(t) },
+    tear > 1e-3 && { type: 'tear', amount: tear, seed: tick(t, 24) },
   ];
 }
 const OFF: Fall = [0, 0];
@@ -65,9 +72,8 @@ const OFF: Fall = [0, 0];
 export interface FlashOpts extends Partial<Lines> {
   /** 亮度：[开头亮几倍, 几秒落回 1]。 */
   light?: Fall;
-  /** 灰和彩色一帧一帧交替：第几帧是灰的（按 fps 数，从 0 起），比如 [1, 3, 4]。给了它，gray 的秒数就不用了，只看峰值。 */
+  /** 灰和彩色一帧一帧交替：第几帧是灰的（从 0 起），比如 [1, 3, 4]。给了它，gray 的秒数就不用了，只看峰值。 */
   blink?: readonly number[];
-  fps?: number;
 }
 /**
  * 跳切闪：同一个场面换个角度时用。亮度、模糊、饱和度三条直线同时从峰值往下走，时长各不相同，最短的是亮度，颜色回来得最晚。
@@ -78,8 +84,8 @@ export interface FlashOpts extends Partial<Lines> {
 export function jumpFlash(t: number, t0: number, o: FlashOpts = {}): EffectList {
   const u = since(t, t0);
   if (u === null) return [];
-  const g = o.gray ?? [0.8, 1], f = Math.floor((shutterT(t, 0) - t0) * (o.fps ?? 24) + 1e-6);
-  const gray = o.blink ? (o.blink.includes(f) ? g[0] : 0) : fall(u, g);
+  const g = o.gray ?? [0.8, 1];
+  const gray = o.blink ? (o.blink.includes(cel(t, t0)) ? g[0] : 0) : fall(u, g);
   return lines(t, u, fall(u, o.light ?? [1.8, 0.25], 1), gray, { blur: o.blur ?? [3.7, 0.48], gray: g, fringe: o.fringe ?? OFF, tear: o.tear ?? OFF });
 }
 
@@ -95,22 +101,77 @@ export interface DevelopOpts extends Partial<Lines> {
 }
 /**
  * 新镜头进场：从暗里亮起来，亮过头再稳住；由虚到实；先灰后彩。换了场面、来了新东西时用。
- *   develop(t, t0)                                            0.12 → 1.34 → 1（0.25 s 落稳），糊 5 px 0.54 s，颜色 0.7 s 长出来
- *   develop(t, t0, { over: 1.18, settle: 0.29, blur: [4, 0.42], gray: [0.95, 0.23], hold: 0.73 })     实景：灰着出来，一下跳成彩色
+ *   develop(t, t0)                                            0.2 → 1.36 → 1（0.25 s 落稳），糊 5 px 0.54 s，颜色 0.7 s 长出来
+ *   develop(t, t0, { dark: 0.1, over: 1.18, settle: 0.29, blur: [4, 0.42], gray: [0.95, 0.23], hold: 0.73 })     实景：灰着出来，一下跳成彩色
  */
 export function develop(t: number, t0: number, o: DevelopOpts = {}): EffectList {
   const u = since(t, t0);
   if (u === null) return [];
-  const dark = o.dark ?? 0.12, s = Math.max(1e-3, o.settle ?? 0.25), g = o.gray ?? [0.92, 0.7], hold = clamp(o.hold ?? 0.23, 0, 0.99);
-  const light = line(u / s, [[0, dark], [1 / 6, dark + (1 - dark) * 0.43], [1 / 3, dark + (1 - dark) * 0.94], [0.53, o.over ?? 1.34], [1, 1]]);
+  const dark = o.dark ?? 0.2, s = Math.max(1e-3, o.settle ?? 0.25), g = o.gray ?? [0.92, 0.7], hold = clamp(o.hold ?? 0.23, 0, 0.99);
+  const light = line(u / s, [[0, dark], [1 / 6, dark + (1 - dark) * 0.62], [1 / 3, 1.05], [0.53, o.over ?? 1.36], [1, 1]]);
   const gray = g[1] > 0 ? line(u / g[1], [[0, g[0]], [hold, g[0] * 0.96], [1, 0]]) : 0;
   return lines(t, u, light, gray, { blur: o.blur ?? [5, 0.54], gray: g, fringe: o.fringe ?? OFF, tear: o.tear ?? OFF });
 }
 
+export interface BurstOpts extends Partial<Lines> {
+  /** 冲到多亮（倍数）、几秒落回 1。 */
+  over?: number;
+  settle?: number;
+}
+/** 比 develop 猛的进场：灰着两帧就冲到过亮，第四帧一下跳成彩色，再慢慢落回（0.4 → 1.55 → 1，0.375 s）。重拍上换到新东西时用。 */
+export function flare(t: number, t0: number, o: BurstOpts & { dark?: number } = {}): EffectList {
+  const u = since(t, t0);
+  if (u === null) return [];
+  const over = o.over ?? 1.55, s = Math.max(1e-3, o.settle ?? 0.375), g = o.gray ?? [0.95, 0.21];
+  const light = line(u / s, [[0, o.dark ?? 0.4], [1 / 9, 1], [2 / 9, over], [4 / 9, 1 + (over - 1) * 0.76], [2 / 3, 1 + (over - 1) * 0.45], [1, 1]]);
+  const gray = g[1] > 0 ? line(u / g[1], [[0, g[0]], [0.66, g[0] * 0.9], [0.78, g[0] * 0.16], [1, 0]]) : 0;
+  return lines(t, u, light, gray, { blur: o.blur ?? [5, 0.46], gray: g, fringe: o.fringe ?? OFF, tear: o.tear ?? OFF });
+}
+/**
+ * 高潮用的：不从黑里起，切进来就过曝发白，八帧落回（1.35 倍，加上 white 0.62 的过曝）。提亮要在调色之后：
+ * 效果列表里先放 this.grade.effects()，再放它。一支片子只用一两处，用多了就不亮了。
+ */
+export function blaze(t: number, t0: number, o: BurstOpts & { white?: number } = {}): EffectList {
+  const u = since(t, t0);
+  if (u === null) return [];
+  const over = o.over ?? 1.35, s = Math.max(1e-3, o.settle ?? 0.35), g = o.gray ?? [1, 0.083];
+  const light = line(u / s, [[0, over], [0.6, 1 + (over - 1) * 0.71], [1, 1]]), w = line(u / s, [[0, o.white ?? 0.62], [0.6, (o.white ?? 0.62) * 0.84], [1, 0]]);
+  return [
+    ...lines(t, u, light, fall(u, g), { blur: o.blur ?? [5, 0.5], gray: g, fringe: o.fringe ?? OFF, tear: o.tear ?? OFF }),
+    w > 1e-3 && { type: 'overexpose', amount: w },
+  ];
+}
+
+export interface ClashOpts {
+  color?: string;
+  /** 'difference'：黑变成这个颜色、白变成它的补色；'screen'：只加亮。 */
+  mode?: 'difference' | 'screen';
+  /** 一格一格地扫（24 格每秒）：每格 [从哪个方向推过来（度）, 盖住多少 0–1]，走完就没了。 */
+  steps?: readonly (readonly [angle: number, at: number])[];
+  amount?: number;
+}
+/**
+ * 一块软边的单色从整屏扫过去，只停两三格：先盖满，再剩斜着的一块。重拍上换掉整屏闪白，更有意思，也没那么刺眼。
+ *   clash(t, beat)                                                             红色差值：黑变红、白变青
+ *   clash(t, beat, { mode: 'screen', steps: [[-104, 0.4], [-84, 0.45]] })          红光从一边打上来
+ */
+export function clash(t: number, t0: number, o: ClashOpts = {}): EffectList {
+  const steps = o.steps ?? [[0, 1], [-64, 0.4]], s = since(t, t0) === null ? undefined : steps[cel(t, t0)];
+  return s ? [{ type: 'wash', color: o.color ?? '#f71d13', mode: o.mode ?? 'difference', angle: s[0], at: s[1], amount: o.amount ?? 1 }] : [];
+}
+
+/** 从黑里亮起来的镜头（develop、flare），字只虚头四帧：6.3、4.8、2.5、1.3 px，之后一直是清楚的。跳切时字不要虚。放进字层的 effects。 */
+export function soften(t: number, t0: number, px = 6.3): EffectList {
+  const u = since(t, t0), r = u === null ? 0 : line(u * 24, [[0, px], [1, px * 0.76], [2, px * 0.4], [3, px * 0.2], [4, 0]]);
+  return r > 0.05 ? [{ type: 'blur', radius: r }] : [];
+}
+
 export type Leave = 'noise' | 'dots' | 'fling' | 'gleam' | 'black';
 export interface LeaveOpts {
-  /** 走多久（秒）。 */
+  /** 走多久（秒），不含 back。 */
   dur?: number;
+  /** 走完以后回闪几格（24 格每秒）：0 是黑，0.25–0.55 是灰着带撕裂再亮一下，然后才真的没了。比如 [0, 0.3, 0.55]、[0, 0.24]。 */
+  back?: readonly number[];
   /** noise：从哪边散到哪边（度，同 linearWipe：−90 从下往上）；fling：往哪边甩（0 = 右）。 */
   angle?: number;
   /** fling 甩出去多远（px）。 */
@@ -136,10 +197,22 @@ const dotsOut = (completion: number, seed: number, o: LeaveOpts): EffectList => 
  *   'fling'  整幅甩出去、拖长、变黑（0.25 s），angle 是方向
  *   'gleam'  先一下压到只剩高光，再散成网点（0.29 s；into 换成噪点或直接黑）
  *   'black'  压黑（0.14 s）
+ * 给了 back，走完黑一两格，再灰着亮一下才没：leave(t, t1, 'noise', { back: [0, 0.3, 0.55] })，t1 是连回闪在内的终点。
  */
 export function leave(t: number, t1: number, kind: Leave = 'noise', o: LeaveOpts = {}): EffectList {
+  const back = o.back ?? [], now = shutterT(t, 0), gone = t1 - back.length / 24;
+  if (now >= t1 - 1e-6) return [];
+  if (now >= gone - 1e-6 && back.length) {
+    const light = back[Math.min(back.length - 1, cel(t, gone))]!;
+    if (light <= 0) return [{ type: 'exposure', stops: -20 }];
+    return [{ type: 'blur', radius: 2 }, { type: 'desaturate' }, { type: 'exposure', stops: stops(light) }, { type: 'tear', seed: tick(t, 24) }];
+  }
+  return leaving(t, gone, kind, o);
+}
+/** leave 去掉回闪的部分：t1 之前的 dur 秒。 */
+function leaving(t: number, t1: number, kind: Leave, o: LeaveOpts): EffectList {
   const dur = o.dur ?? LEAVE_DUR[kind], now = shutterT(t, 0);
-  if (dur <= 0 || now >= t1 - 1e-6 || now < t1 - dur - 1e-6) return [];
+  if (dur <= 0 || now < t1 - dur - 1e-6) return [];
   const q = clamp(1 - (t1 - t) / dur), seed = tick(t);
   const light = (pts: readonly (readonly [number, number])[]) => ({ type: 'exposure', stops: stops(line(q, pts)) }) as const;
   switch (kind) {
