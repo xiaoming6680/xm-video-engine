@@ -77,6 +77,10 @@ class Video:
             return float(self.stamps[k]) + (n - k) / self.fps
         return self.start + n / self.fps
 
+    def span(self, t0: float | None, t1: float | None) -> tuple[int, int | None]:
+        """[t0, t1) 这一段屏幕上出现过的帧：第几帧到第几帧（不含）；None 是从头、到片尾。"""
+        return self.index(t0 or 0.0), None if t1 is None else self.index(t1 - 2 * SLACK) + 1
+
     def seek(self, n: int) -> list[str]:
         """从第 n 帧读起的 ffmpeg 输入参数：对准第 n−1、n 帧的正中间，时间戳取整差一点也错不到隔壁。"""
         return ["-ss", f"{(self.time(n - 1) + self.time(n)) / 2:.6f}"] if n > 0 and self.seekable else []
@@ -216,7 +220,7 @@ def decode(path, start: float, dur: float, fps: float | None = 30, size: tuple[i
     fps=None 是片子自己的每一帧。"""
     v, fmt, start = video(path), "gray" if gray else "rgb24", max(0.0, start)
     if fps is None:
-        want = list(range(v.index(start), v.index(start + dur - 2 * SLACK) + 1))
+        want = list(range(*v.span(start, start + dur)))
     else:
         want = [v.index(start + k / fps) for k in range(max(0, round(dur * fps)))]
     gaps = {b - a for a, b in zip(want, want[1:])}
