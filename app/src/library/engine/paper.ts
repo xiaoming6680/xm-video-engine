@@ -1,4 +1,4 @@
-// The flat-design worlds (docs/TREATMENT.md, 画面语言 · 平面设计): each shot is a paper theatre — flat, cut-paper
+// The flat-design worlds: each shot is a paper theatre — flat, cut-paper
 // layers (Canvas2D) standing at different depths in a three.js scene, so a moving camera gives real parallax and the
 // layers throw soft shadows on the ones behind. Figures are pictograms (Otl Aicher / Olympic style: round head,
 // straight limbs with round caps, gaps where limbs cross), colour is flat (3–5 per world + ink + paper), type is

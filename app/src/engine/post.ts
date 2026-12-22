@@ -46,7 +46,7 @@ export interface PostParams {
   grainFps: number;
   vignette: number; // 0..1
   hud: number; // HUD opacity multiplier
-  /** Corner credit opacity 0..1 (hud.ts). Off: the credit lives inside the scenes (docs/TREATMENT.md, 署名). */
+  /** Corner credit opacity 0..1 (hud.ts). Off: the credit lives inside the scenes. */
   watermark: number;
   /** 0..1: the frame is light — the HUD switches to dark ink. */
   paper: number;

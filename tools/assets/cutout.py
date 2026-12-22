@@ -7,7 +7,7 @@
 
 Writes assets/cut/NAME.png and NAME.json ({w, h, footV, headV}).
 
-  python tools/assets/cutout.py c_teto_back
+  python tools/assets/cutout.py girl_back
 """
 import argparse
 import json

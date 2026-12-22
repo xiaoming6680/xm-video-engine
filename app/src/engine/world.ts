@@ -1,5 +1,5 @@
-// 3D toolkit shared by the game-world scenes: time-keyed camera paths with continuous velocity (the "one long
-// take" of docs/TREATMENT.md depends on it: a camera must leave one world at the speed the next one picks up),
+// 3D toolkit shared by the game-world scenes: time-keyed camera paths with continuous velocity (a "one long
+// take" depends on it: a camera must leave one world at the speed the next one picks up),
 // seeded procedural canvas textures, and a standard render into the engine's HDR target.
 import * as THREE from 'three';
 import { clamp, ease, lerp, mulberry32 } from './util';

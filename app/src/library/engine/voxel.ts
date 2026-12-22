@@ -1,4 +1,4 @@
-// Voxels: every world of the video is rebuilt from blocks (docs/TREATMENT.md, 方块重建).
+// Voxels: every world of the video is rebuilt from blocks.
 //
 //  VoxelGrid     a dense grid (palette indices) filled with boxes / shapes in metres or voxel coordinates.
 //  buildVoxels   the grid's exposed voxels as ONE InstancedMesh: per-voxel colour (palette + seeded jitter),

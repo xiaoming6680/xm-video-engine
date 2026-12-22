@@ -21,7 +21,7 @@
 //   inkLoop(c, shape, { seed: 20 + d.v, w: 5 });                         // 描线
 //   paperTooth(c, sheet, d.v);                                           // 最后盖纸齿（sheet = await loadPaper()）
 //
-// 速写墨线 sketchLine（If The Sun Burns Out 页面上的涂鸦：计分划、手画奖杯、准星、枪的轮廓）：比 inkStroke 轻，
+// 速写墨线 sketchLine（一支 VCT '26 粉丝动效页面上的涂鸦：计分划、手画奖杯、准星、枪的轮廓）：比 inkStroke 轻，
 // 逐张重新抖、每段一个笔压（0.7–1.6 倍）、长边转角出头、淡淡的第二笔，可按比例画出来；抖幅 jit 可调（细小的记号 1 px）。
 // 旧的 penLine / penCircle / speedLines / penSun……是早期的样子（等宽线、逐点抖），保留原样；
 // 新片用 ink* 系列。TG_FPS 从 8 改成 12：8 张 / 秒在 60 fps 下每张画交替停 7、8 帧，动作会顿。
@@ -50,7 +50,7 @@ export const PAPER = '#f6f1e7';
 /**
  * Hand-written Chinese face. 华文行楷 (STXingkai) is a good fit (commercial: add it per project via
  * src/config.ts EXTRA_FONTS); without it the text falls back to Noto Serif SC. An OFL brush face (Zhi Mang Xing,
- * Ma Shan Zheng, docs/archive/方法.md) works too: put the file in public/fonts and its family here.
+ * Ma Shan Zheng) works too: put the file in public/fonts and its family here.
  */
 export const HAND_ZH = '"STXingkai", "NotoSerifSC-600"';
 

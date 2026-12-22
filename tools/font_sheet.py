@@ -1,7 +1,7 @@
 """字体对比图：同一段字用 N 款字体排成一张，每格标号和字体名，深色底，可加发光——标题 / 品牌字拿不准时先出这张让人挑。
 
   # 英文签名 / 标题，横排
-  python tools/font_sheet.py --text "If The Sun Burns Out" --font app/public/fonts/BigShouldersDisplay-Black.ttf --font Mistral --font "Segoe UI Variable Display" -o out/fonts/title.jpg
+  python tools/font_sheet.py --text "MAIN TITLE" --font app/public/fonts/BigShouldersDisplay-Black.ttf --font Mistral --font "Segoe UI Variable Display" -o out/fonts/title.jpg
   # 中文竖排，加发光；字取歌词第 12 行的译文（--zh；不加取原文），字不出现在命令行和输出里
   python tools/font_sheet.py --lyric 12 --zh --vertical --glow 0.8 --dir app/public/fonts --font 华文行楷 -o out/fonts/zh.jpg
   # 一个目录里的全部字体（含子目录），每行 3 格

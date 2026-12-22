@@ -1,4 +1,4 @@
-// Portal transitions (docs/TREATMENT.md, 转场规则): the outgoing scene renders its "interface object" (a monitor
+// Portal transitions: the outgoing scene renders its "interface object" (a monitor
 // screen, a nether portal, the extraction ring…) with alpha 0; the incoming scene (handlesTransition = true)
 // composites the outgoing frame (f.under) with its own frame shown through that hole:
 //   'window' — its frame as rendered (the hole is a window onto the next world, for portals the camera flies through)

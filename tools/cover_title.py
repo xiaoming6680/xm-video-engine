@@ -21,7 +21,7 @@ FONTS = ROOT / "app/public/fonts"
 SERIF = FONTS / "NotoSerifSC-600.ttf"
 CAPS = FONTS / "Archivo-w1125-500.ttf"
 SANS = FONTS / "NotoSansSC-500.ttf"  # 标签里有中文时用
-# 封面调色板（docs/方向提案.md）：粉白、丁香
+# 封面调色板（按片子自己的配色换）：粉白、丁香
 WHITE = (246, 240, 250)
 LILAC = (201, 186, 238)
 
@@ -115,7 +115,7 @@ def main():
     ap.add_argument("--cx", type=float, default=0.5)
     ap.add_argument("--line1", required=True, help="主文案第一行")
     ap.add_argument("--line2", default="")
-    ap.add_argument("--tag", default="", help="上方小字，如 'FALLING AGAIN · NURKO, RONIIT'")
+    ap.add_argument("--tag", default="", help="上方小字，如 '歌名 · 歌手'")
     ap.add_argument("--by", default=credit(), help="底部署名，默认 'BY ' + config.ts 的 CREDIT")
     ap.add_argument("--at", default="bottom", choices=["bottom", "top"])
     ap.add_argument("--name", default="", help="输出文件名的后缀")

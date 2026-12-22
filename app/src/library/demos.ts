@@ -36,7 +36,7 @@
 //   ?sfx=showcase       示例场景被翻页（PagePeel）翻走，露出 3D 镀铬标题（scenes/demo_sfx_title.ts）
 //   ?ref=<名>           参考片逐帧复刻的十段（scenes/ref_<名>.ts，docs/复刻配方.md 第四节），场景从 0 秒开始
 //   ?ref=intro          原片前 16 小节连着复刻（粗分镜），配原声加 --song refs/kaomoji（tools/grid_song.py 建）
-//   ?ref=typewarp       字的进场 / 拉丝 / 长弯错位和手绘墨线（kit/typewarp.ts、tegaki.ts sketchLine；If The Sun Burns Out 的做法）
+//   ?ref=typewarp       字的进场 / 拉丝 / 长弯错位和手绘墨线（kit/typewarp.ts、tegaki.ts sketchLine；照一支 VCT '26 粉丝动效的做法）
 //   ?ref=ekg            2D 心电折线折进 3D 螺旋隧道：景深线、视线烟雾、俯冲后一路加速、朝消失点的放射模糊（kit/dofline.ts、smoke.ts、dive.ts）
 import type { TimelineEntry } from '../engine/engine';
 import type { AudioData } from '../engine/audio';

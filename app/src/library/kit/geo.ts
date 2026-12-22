@@ -14,7 +14,7 @@ export function T(p: [number, number, number] = [0, 0, 0], r: [number, number, n
 /** Collects coloured geometry and merges it (all parts get position, normal, uv, color; indexed). */
 export class Batch {
   parts: THREE.BufferGeometry[] = [];
-  /** Material id for the shader's surface pattern (core.ts MAT) for the following add() calls. */
+  /** Material id for the shader's surface pattern (whatever ids that shader defines) for the following add() calls. */
   mat = 0;
   add(g: THREE.BufferGeometry, color: RGB, m?: THREE.Matrix4, mat = this.mat) {
     let geo = g.index ? g : g.setIndex([...Array(g.attributes.position!.count).keys()]);

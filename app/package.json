@@ -1,6 +1,5 @@
 {
   "name": "xm-video-engine",
-  "module": "index.ts",
   "type": "module",
   "private": true,
   "devDependencies": {

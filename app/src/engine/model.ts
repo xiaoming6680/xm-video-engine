@@ -24,7 +24,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 export type Loop = 'repeat' | 'once' | 'pingpong';
 export interface ClipPose { clip: string | number; t: number; weight?: number; loop?: Loop; speed?: number }
 
-/** Clip time for a play time t under a loop mode (pure: tests/model.test.ts). */
+/** Clip time for a play time t under a loop mode (pure). */
 export function clipTime(t: number, duration: number, loop: Loop = 'repeat'): number {
   if (!(duration > 0)) return 0;
   // (just short of the end: three's LoopOnce at exactly the duration counts as finished)

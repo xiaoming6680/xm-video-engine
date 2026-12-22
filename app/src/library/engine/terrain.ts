@@ -1,5 +1,4 @@
-// Terrain builders for the non-voxel worlds (docs/TREATMENT.md, 画面语言: each game in its own rendering language,
-// blocks as the thread between them).
+// Terrain builders for the non-voxel worlds (each world in its own rendering language, blocks as the thread between them).
 //
 //  lowPolyTerrain   a jittered grid, flat-shaded, one colour per triangle (和平精英: the faceted island).
 //  terraceTerrain   the "sand table": a heightfield cut into slabs of thickness dh. The field is linear on every

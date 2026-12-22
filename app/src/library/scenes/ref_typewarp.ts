@@ -1,4 +1,4 @@
-// ?ref=typewarp：字的变形和手绘墨线（kit/typewarp.ts、kit/tegaki.ts 的 sketchLine），照 If The Sun Burns Out（VCT '26
+// ?ref=typewarp：字的变形和手绘墨线（kit/typewarp.ts、kit/tegaki.ts 的 sketchLine），照一支粉丝动效（VCT '26
 // 粉丝动效复刻）的做法，一拍二（每秒 15 张画）。看接线和取值，不是画面标准。
 //   0.0–2.0  ARRIVE 横拉竖压进场、停住慢慢放大，飞两张（拉丝、第一张红青分色）落到右上压扁回弹；LANDS 随后跟进；
 //            底下一排是 streak 的 k = 0.25 / 0.5 / 0.75 / 1（沿运动方向拉 1.6、垂直压 0.7）
