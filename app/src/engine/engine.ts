@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { AudioData } from './audio';
 import { Lyrics } from './lyrics';
-import { Compositor, FSPass, W, H, PW, PH, SCALE, SS_TAP, SUBFRAME, makeRT, clearRT, makeRenderer } from './gl';
+import { Compositor, FSPass, W, H, PW, PH, SCALE, SS_TAP, SUBFRAME, makeRT, clearRT, makeRenderer, rtScale } from './gl';
 import { DEFAULT_POST, Post, SHOULDER_GLSL, loadPaper, type PostParams } from './post';
 import { Hud } from './hud';
 import type { Cue, Frame, Scene, SceneClass, SceneCtx, PostOverrides, TrackPoint } from './scene';
@@ -11,6 +11,7 @@ import { loadFonts } from './type';
 import { glyphScope } from './glyphcheck';
 import { kfe, trackScope } from './tracks';
 import { Fx, type Edge, type EffectList } from './effects';
+import { gradeOf } from './grade';
 import { Comp, type Layer } from './layers';
 import type { Key } from './anim';
 
@@ -37,6 +38,13 @@ export interface TimelineEntry {
   effects?: (t: number, lt: number) => EffectList;
   /** What an effect clip's effects see outside the frame (default 'clamp': edge pixels repeat). */
   edge?: Edge;
+  /**
+   * 效果条专用：红、绿、蓝取自先后三个时刻（红 t + lag、绿 t、蓝 t − lag），先各自压灰再叠。没变的地方还是灰的，变了的地方露出颜色；
+   * 盖住切点时，切点前后几帧里两个镜头各占一两个颜色，就是换景那一下的错色重影。在 effects 之前算，只有场景的画面错开。
+   *   { id: 'cut-ghost', start: cut - 0.09, end: cut + 0.09, rgbTime: { lag: 0.083, gray: 0.9 } }
+   * 这几帧要渲三遍；屏上有 stateful 场景时不起作用。
+   */
+  rgbTime?: RgbTime | ((t: number, lt: number) => RgbTime | null);
   /**
    * Transition from the previous entry into this one over their overlap, instead of the crossfade: both pictures handed
    * over as layers (engine/layers.ts), placed however the function says. Called every frame (every sub-frame on
@@ -67,10 +75,41 @@ export interface TimelineEntry {
   remap?: Key<number>[];
 }
 
+/** TimelineEntry.rgbTime：前后错开几秒；先压掉多少颜色（0–1，默认 0.9；0 = 三个通道原样错开）。 */
+export interface RgbTime { lag: number; gray?: number }
+
 /** What a TimelineEntry.transition gets each frame. */
 export interface TransitionFrames { from: THREE.Texture; to: THREE.Texture; lt: number; dur: number; p: number }
 
-interface Loaded { entry: TimelineEntry; scene: Scene | null; error?: string; lastT: number }
+/** 一个条目的场景。scene 和 error 都没有 = 还没载入（用到才载，见 Engine.ensure）；两个都有 = 热更新后新版本建不起来，还画着旧的。 */
+interface Loaded {
+  entry: TimelineEntry;
+  scene: Scene | null;
+  error?: string;
+  lastT: number;
+  /** 场景自己套调色（SceneCtx.takeGrade），引擎就不替它套整幅。 */
+  ownGrade?: boolean;
+  /** 用的哪个类：场景文件改了，靠它认出谁要重建。 */
+  cls?: SceneClass;
+  /** 正在进行的载入。 */
+  busy?: Promise<void>;
+  /** 它渲染时占了几张纹理（见 Engine.leaked）。 */
+  textures?: number;
+}
+/** 两版时间线里的同一个条目还是不是同一个镜头：窗口和参数都没变（函数参数每次都是新的，算变了）。 */
+const sameShot = (a: TimelineEntry, b: TimelineEntry) => a.start === b.start && a.end === b.end && !!a.load === !!b.load && sameValue(a.params ?? {}, b.params ?? {});
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => k in b && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** 效果条这一刻的 rgbTime；没写、lag 是 0 就没有。 */
+const rgbTimeOf = (e: TimelineEntry, t: number): RgbTime | null => {
+  const s = typeof e.rgbTime === 'function' ? e.rgbTime(t, t - e.start) : e.rgbTime;
+  return s && s.lag > 0 ? s : null;
+};
 
 /** An entry's post overrides at song time t. */
 const entryPost = (e: TimelineEntry, t: number): PostOverrides => (typeof e.post === 'function' ? e.post(t, t - e.start) : e.post ?? {});
@@ -113,6 +152,10 @@ export class Engine {
   // effect clips (TimelineEntry.effects): their runner and two targets to ping-pong through
   private clipFx = new Fx();
   private clipRT = [makeRT(W, H, { depthBuffer: false }), makeRT(W, H, { depthBuffer: false })];
+  // rgbTime：三个时刻的画面各加进一个通道；用到才建
+  private ghostRT: THREE.WebGLRenderTarget | null = null;
+  private ghostPass: FSPass | null = null;
+  private warned = new Set<string>();
   // motion-blur sub-frame sums (float: up to hundreds of sub-frames), their average, and the error estimate
   private sumRT = makeRT(W, H, { depthBuffer: false, type: THREE.FloatType });
   private newRT = makeRT(W, H, { depthBuffer: false, type: THREE.FloatType });
@@ -129,13 +172,15 @@ export class Engine {
   // phosphor persistence (post.phosphor): the frame and the decaying earlier refreshes, max-combined
   private persist = [makeRT(W, H, { depthBuffer: false }), makeRT(W, H, { depthBuffer: false })];
   private persistPass: FSPass;
-  private persistWarned = false;
   private blit: FSPass;
   private xfade: FSPass;
   private accum: FSPass;
   private lastT = -1;
   lastPost: PostParams = { ...DEFAULT_POST };
-  errors: string[] = [];
+  /** 上一次 render() 里出错的地方（场景载不起来、渲染时报错……），一张图对应一份；空的 = 这一帧没问题。 */
+  failures: { id: string; message: string }[] = [];
+  /** 载入失败的场景，带错误原文。 */
+  get errors(): string[] { return [...this.loaded.values()].filter((r) => r.error).map((r) => `[${r.entry.id}] ${r.error}`); }
   /** Suppress the HUD (the corner credit) — used for stills and covers. */
   hudOff = false;
   /** Draw the animatic slate (?animatic): bar number, shot id, section and beat squares in a corner. */
@@ -144,6 +189,8 @@ export class Engine {
   private urlPost: Partial<PostParams> = {};
 
   timeline: TimelineEntry[] = [];
+  /** Which entries this run keeps (init's filter). */
+  private only: (e: TimelineEntry) => boolean = () => true;
 
   constructor(public canvas: HTMLCanvasElement, private makeTimeline: (lyrics: Lyrics, audio: AudioData) => TimelineEntry[]) {
     this.renderer = makeRenderer(canvas);
@@ -200,7 +247,11 @@ export class Engine {
       }`, { e: { value: null } });
   }
 
-  async init(only?: (e: TimelineEntry) => boolean) {
+  /**
+   * Load the song, the fonts and the timeline. `only` keeps some entries (the others leave the timeline). `lazy`: no
+   * scene is loaded yet, ensure(t) / loadNext(t) load them when they are needed; otherwise all of them now.
+   */
+  async init(only?: (e: TimelineEntry) => boolean, lazy = false) {
     const dir = SONG_DIR ? `${SONG_DIR.replace(/\/$/, '')}/` : undefined;
     [this.audio, this.lyrics] = await Promise.all([AudioData.load(dir), Lyrics.load(dir), loadFonts()]) as [AudioData, Lyrics, void];
     // ?beatcheck: the beat-check film instead of the project's timeline (docs/音乐分析.md);
@@ -215,41 +266,109 @@ export class Engine {
       const [k, v] = kv.split(':');
       if (k && v !== undefined && k in DEFAULT_POST) (this.urlPost as any)[k] = +v;
     }
-    this.ctx = { renderer: this.renderer, audio: this.audio, lyrics: this.lyrics, comp: this.comp, W, H, id: '', params: {}, start: 0, end: 0 };
+    this.ctx = { renderer: this.renderer, audio: this.audio, lyrics: this.lyrics, comp: this.comp, W, H, id: '', params: {}, start: 0, end: 0, takeGrade: () => { throw new Error('takeGrade 只能在场景里用'); } };
     this.post = new Post();
     // the paper scan takes a few hundred ms: load it before the first frame when the timeline or ?post= asks for it
     // (a scene that returns paperTex itself awaits loadPaper() in its own init)
     if ((this.urlPost.paperTex ?? 0) > 0 || this.timeline.some((e) => typeof e.post === 'function' || (e.post?.paperTex ?? 0) > 0)) await loadPaper();
     this.hud = new Hud();
     // with a filter (stills of chosen scenes) the others leave the timeline, so they don't composite as placeholders
-    if (only) this.timeline = this.timeline.filter(only);
-    await Promise.all(this.timeline.map((e) => this.loadEntry(e)));
+    if (only) { this.only = only; this.timeline = this.timeline.filter(only); }
+    for (const e of this.timeline) this.loaded.set(e.id, { entry: e, scene: null, lastT: -1 });
+    if (!lazy) await Promise.all(this.unloaded().map((r) => this.load(r)));
   }
 
-  private async loadEntry(e: TimelineEntry) {
-    const rec: Loaded = { entry: e, scene: null, lastT: -1 };
-    this.loaded.set(e.id, rec);
-    if (!e.load) return; // an effect clip: nothing to load
+  /** The entries whose scene is still to be loaded (not effect clips, not the ones that failed). */
+  private unloaded() { return [...this.loaded.values()].filter((r) => r.entry.load && !r.scene && !r.error); }
+  /** How many scenes are still to be loaded (lazy init). */
+  get waiting() { return this.unloaded().length; }
+  /** Whether a scene module never loaded (a syntax error, a missing file): only a page reload can try it again. */
+  get stuck() { return [...this.loaded.values()].some((r) => r.error && !r.cls); }
+
+  /** Load an entry's scene (or build it again), once at a time. */
+  private load(rec: Loaded): Promise<void> {
+    return (rec.busy ??= this.build(rec).finally(() => { rec.busy = undefined; }));
+  }
+  /** 新场景建好了才换上；建不起来就把错误记下，原来有画面的还画原来的。 */
+  private async build(rec: Loaded): Promise<void> {
+    const e = rec.entry, old = rec.scene;
     glyphScope.id = `${e.id} (init)`;
     try {
-      const mod = await e.load();
-      const s = new mod.default({ ...this.ctx, id: e.id, params: e.params ?? {}, start: e.start, end: e.end });
+      // （热更新换过类的不再问载入函数：时间线里的地址可能还指着写坏的那一版）
+      const known = rec.cls && this.newest(rec.cls);
+      const cls = rec.cls = known && known !== rec.cls ? known : this.newest((await e.load!()).default);
+      let own = false;
+      const takeGrade = () => { own = true; return { effects: () => gradeOf(e), apply: (rt: THREE.WebGLRenderTarget) => this.gradeInPlace(rt, gradeOf(e)) }; };
+      const s = new cls({ ...this.ctx, id: e.id, params: e.params ?? {}, start: e.start, end: e.end, takeGrade });
       await s.init();
-      rec.scene = s;
+      if (this.loaded.get(e.id) !== rec) { s.dispose(); return; }        // 载入期间时间线换了，这个条目已经不要了
+      if (this.newest(cls) !== cls) { s.dispose(); return this.build(rec); } // 载入期间场景文件又改了
+      Object.assign(rec, { scene: s, ownGrade: own, error: undefined, lastT: -1 });
+      if (old) this.drop(rec, old);
     } catch (err) {
       rec.error = String((err as Error)?.stack ?? err);
-      this.errors.push(`[${e.id}] ${rec.error}`);
       console.error(`scene ${e.id} failed`, err);
     }
   }
 
-  /** Hot-swap a scene module (used by Vite HMR in preview). */
-  async reload(id: string) {
-    const e = this.timeline.find((x) => x.id === id);
-    if (!e) return;
-    this.loaded.get(id)?.scene?.dispose();
-    await this.loadEntry(e);
+  /**
+   * The scenes the frame at t shows, loaded now if they are not yet (lazy init); null when they are all there. `margin`:
+   * seconds before and after t to cover as well (sub-frames, phosphor reads up to 0.1 s back).
+   */
+  ensure(t: number, margin = 0.12): Promise<void> | null {
+    const at = this.timesFor(t);
+    const need = this.unloaded().filter((r) => at.some((x) => r.entry.end > x - margin && r.entry.start < x + margin));
+    return need.length ? Promise.all(need.map((r) => this.load(r))).then(() => {}) : null;
+  }
+  /** Load one more scene, the next one coming up after t first (the preview fills in the rest while idle); false: none left. */
+  async loadNext(t: number): Promise<boolean> {
+    const away = (e: TimelineEntry) => (e.end > t ? Math.max(0, e.start - t) : 1e6 + t - e.end);
+    const next = this.unloaded().sort((a, b) => away(a.entry) - away(b.entry))[0];
+    if (next) await this.load(next);
+    return !!next;
+  }
+
+  // ---- 热更新（src/hot.ts 调）：换掉场景、换掉时间线，不重启引擎
+  /** 场景类的旧版本 → 新版本。时间线里的载入函数可能还指着旧模块，拿到旧类就顺着找到最新的。 */
+  private replaced = new Map<SceneClass, SceneClass>();
+  private newest(cls: SceneClass): SceneClass {
+    let c = cls;
+    for (let n = this.replaced.get(c); n; n = this.replaced.get(c)) c = n;
+    return c;
+  }
+  /** 换下来的场景没有还回来的纹理，累计几张：dispose 由场景自己写，常常没写，要等浏览器回收。 */
+  leaked = 0;
+  private drop(rec: Loaded, s: Scene) {
+    const mem = this.renderer.info.memory, n = mem.textures;
+    s.dispose();
+    this.leaked += Math.max(0, (rec.textures ?? 0) - (n - mem.textures));
+    rec.textures = 0;
+  }
+  /** 场景文件有了新版本：`old` 换成 `now`，用到它的条目重建场景。 */
+  async swapScene(old: SceneClass, now: SceneClass): Promise<void> {
+    if (old === now) return;
+    this.replaced.set(old, now);
+    this.replaced.delete(now); // （它就是最新的；留着旧的指向会绕成圈）
+    const stale = (r: Loaded) => r.cls !== undefined && this.newest(r.cls) !== r.cls;
+    await Promise.all([...this.loaded.values()].filter(stale).map(async (r) => { await r.busy; if (stale(r)) await this.load(r); }));
+  }
+  /** 换上新的时间线。窗口、参数、场景都没变的条目留着不动（不用重新载入），其余的等用到时再载。 */
+  async setTimeline(make: (lyrics: Lyrics, audio: AudioData) => TimelineEntry[]): Promise<void> {
+    const next = make(this.lyrics, this.audio).filter(this.only), before = new Map(this.loaded), kept: Loaded[] = [];
+    this.loaded.clear();
+    for (const e of next) {
+      const r = before.get(e.id);
+      if (r?.scene && sameShot(r.entry, e)) { r.entry = e; this.loaded.set(e.id, r); before.delete(e.id); kept.push(r); } else this.loaded.set(e.id, { entry: e, scene: null, lastT: -1 });
+    }
+    this.timeline.splice(0, this.timeline.length, ...next); // （原地换：预览、曲线编辑器拿着的是同一个数组）
     this.lastT = -1;
+    for (const r of before.values()) if (r.scene) this.drop(r, r.scene);
+    // 条目没变、场景文件换了一个的：载入看看是不是还是那个类
+    await Promise.all(kept.map(async (r) => {
+      let cls: SceneClass | undefined;
+      try { cls = this.newest((await r.entry.load!()).default); } catch { /* 载不起来：交给 load 记错误 */ }
+      if (cls !== r.cls) { await r.busy; await this.load(r); }
+    }));
   }
 
   /** The song's length, or the timeline's end if it runs longer (a reference re-creation timed to another film). */
@@ -294,20 +413,29 @@ export class Engine {
    */
   prepare(t: number, dt = 1 / 60, samples: number | AdaptiveSampling = 1, shutter = 0.5): Promise<void> | null {
     const w = samples === 1 ? 0 : dt * shutter;
-    // (sub-frame times are clamped at 0 in render())
-    const t0 = Math.max(0, t - w / 2), t1 = Math.max(0, t + w / 2);
     const waits: Promise<void>[] = [];
-    for (const e of this.timeline) {
-      if (t1 < e.start || t0 >= e.end) continue;
-      const s = this.loaded.get(e.id)?.scene;
-      if (!s) continue;
-      const fail = (err: unknown) => console.error(`scene ${e.id} prepare error`, err);
-      try {
-        const p = s.prepare(t, Math.max(t0, e.start), Math.min(t1, e.end));
-        if (p) waits.push(p.catch(fail));
-      } catch (err) { fail(err); }
+    for (const c of this.timesFor(t)) {
+      // (sub-frame times are clamped at 0 in render())
+      const t0 = Math.max(0, c - w / 2), t1 = Math.max(0, c + w / 2);
+      for (const e of this.timeline) {
+        if (t1 < e.start || t0 >= e.end) continue;
+        const s = this.loaded.get(e.id)?.scene;
+        if (!s) continue;
+        const fail = (err: unknown) => console.error(`scene ${e.id} prepare error`, err);
+        try {
+          const p = s.prepare(c, Math.max(t0, e.start), Math.min(t1, e.end));
+          if (p) waits.push(p.catch(fail));
+        } catch (err) { fail(err); }
+      }
     }
     return waits.length ? Promise.all(waits).then(() => {}) : null;
+  }
+
+  /** The song times whose scenes the frame at t shows: t, and the two rgbTime reads around a cut. */
+  private timesFor(t: number): number[] {
+    const lags = this.timeline.filter((e) => !e.load && t >= e.start && t < e.end).map((e) => rgbTimeOf(e, t)?.lag ?? 0);
+    const lag = lags.find((d) => d > 0);
+    return lag ? [t, t + lag, Math.max(0, t - lag)] : [t];
   }
 
   private frameFor(e: TimelineEntry, ts: number, dt: number, seeked: boolean, preroll: boolean, under: THREE.Texture | null, tin: number, tout: number): Frame {
@@ -338,6 +466,7 @@ export class Engine {
    */
   render(t: number, dt = 1 / 60, toScreen = true, samples: number | AdaptiveSampling = 1, shutter = 0.5): number {
     const r = this.renderer;
+    this.failures = [];
     const seeked = this.lastT < 0 || t < this.lastT - 1e-6 || t - this.lastT > Math.max(0.25, dt * 4);
     this.lastT = t;
     let outTex: THREE.Texture;
@@ -431,11 +560,7 @@ export class Engine {
   private phosphor(t: number, cur: THREE.Texture, p: number): THREE.Texture {
     const r = this.renderer, q = Math.min(p, 0.9);
     const on = this.timeline.filter((e) => t >= e.start - 0.1 && t < e.end);
-    if (on.some((e) => this.loaded.get(e.id)?.scene?.stateful)) {
-      if (!this.persistWarned) console.warn('phosphor persistence skipped: a stateful scene is on screen');
-      this.persistWarned = true;
-      return cur;
-    }
+    if (this.anyStateful(on, 'phosphor persistence')) return cur;
     const K = Math.min(6, Math.ceil(Math.log(0.03) / Math.log(q)));
     this.blit.u.src!.value = cur;
     this.blit.render(r, this.persist[0]!);
@@ -473,19 +598,100 @@ export class Engine {
     return m;
   }
 
+  /** 这一帧里有东西出错：打进控制台，也记进 failures。 */
+  private fail(id: string, what: string, err: unknown) {
+    console.error(what, err);
+    this.note(id, `${what}: ${(err as Error)?.stack ?? err}`);
+  }
+  /** 记进 failures；同一处的同一个错一帧只记一次（子帧会重复很多遍）。 */
+  private note(id: string, message: string) {
+    if (!this.failures.some((f) => f.id === id && f.message === message)) this.failures.push({ id, message });
+  }
+
+  /** Whether one of `on` integrates state (it cannot be rendered at another time); says once what is skipped for it. */
+  private anyStateful(on: TimelineEntry[], what: string) {
+    const st = on.find((e) => this.loaded.get(e.id)?.scene?.stateful);
+    if (st && !this.warned.has(what)) { this.warned.add(what); console.warn(`${what} skipped: '${st.id}' is stateful`); }
+    return !!st;
+  }
+
   /**
-   * Render and composite all scenes active at t into an HDR texture (no post). `dt` is the step handed to
-   * scenes (the frame step, or the sub-frame spacing); `seeked` says time jumped before this call.
+   * The entries on screen at t: decided by the frame's own time, so in a multi-sample render every sub-frame of a frame
+   * sees the same scenes, and a hard cut on a frame stays a cut instead of a half-and-half dissolve (AE: a layer starts
+   * on a frame). Each scene still gets the sub-frame's time, kept inside its own window.
+   */
+  private onAt(t: number) {
+    const tf = Number.isNaN(SUBFRAME.frame) ? t : SUBFRAME.frame;
+    return this.timeline.filter((e) => tf >= e.start && tf < e.end);
+  }
+
+  /**
+   * Everything on screen at t as one HDR texture (no post): the scenes, then the effect clips over them. `dt` is the
+   * step handed to scenes (the frame step, or the sub-frame spacing); `seeked` says time jumped before this call.
    */
   private composite(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; post: PostParams } {
-    const r = this.renderer;
+    const clips = this.onAt(t).filter((e) => !e.load);
+    let { outTex, post } = this.scenes(t, dt, seeked);
+    const split = clips.map((e) => rgbTimeOf(e, t)).find((s) => s);
+    if (split) outTex = this.splitTime(t, dt, outTex, split);
+    // effect clips: adjustment layers over the whole frame, across cuts
+    let k = 0;
+    for (const e of clips) {
+      post = { ...post, ...entryPost(e, t), ...this.urlPost };
+      const list = e.effects?.(t, t - e.start) ?? [];
+      if (!list.some(Boolean)) continue;
+      const dst = this.clipRT[k]!;
+      try {
+        this.clipFx.run(this.renderer, outTex, dst, list, { pxs: SCALE, edge: e.edge ?? 'clamp' });
+        outTex = dst.texture;
+        k ^= 1;
+      } catch (err) { this.fail(e.id, `effect clip ${e.id} error`, err); }
+    }
+    return { outTex, post };
+  }
 
-    // which entries are on is decided by the frame's own time: in a multi-sample render every sub-frame of a frame sees
-    // the same scenes, so a hard cut on a frame stays a cut instead of a half-and-half dissolve (AE: a layer starts on a
-    // frame). Each scene still gets the sub-frame's time, kept inside its own window.
-    const tf = Number.isNaN(SUBFRAME.frame) ? t : SUBFRAME.frame;
-    const on = this.timeline.filter((e) => tf >= e.start && tf < e.end);
-    const active = on.filter((e) => e.load).sort((a, b) => a.start - b.start);
+  /** TimelineEntry.rgbTime：t + lag、t、t − lag 三个时刻的画面各进一个通道。`now` 是已经渲好的 t 时刻。 */
+  private splitTime(t: number, dt: number, now: THREE.Texture, s: RgbTime): THREE.Texture {
+    if (this.anyStateful(this.timeline.filter((e) => t + s.lag >= e.start && t - s.lag < e.end), 'rgbTime')) return now;
+    this.ghostRT ??= makeRT(W, H, { depthBuffer: false });
+    if (!this.ghostPass) {
+      this.ghostPass = new FSPass(`uniform sampler2D src; uniform vec3 mask; uniform float gray;
+        void main() { vec4 c = texture(src, vUv); fragColor = vec4(mix(c.rgb, vec3(luma(c.rgb)), gray) * mask, mask.g); }`,
+        { src: { value: null }, mask: { value: new THREE.Vector3() }, gray: { value: 0 } }, { blending: THREE.CustomBlending, transparent: true });
+      const m = this.ghostPass.mat;
+      m.blendSrc = m.blendDst = m.blendSrcAlpha = m.blendDstAlpha = THREE.OneFactor; // 三遍相加
+    }
+    const p = this.ghostPass;
+    clearRT(this.renderer, this.ghostRT, [0, 0, 0], 0);
+    const add = (tex: THREE.Texture, rgb: [number, number, number]) => {
+      p.u.src!.value = tex; (p.u.mask!.value as THREE.Vector3).set(...rgb); p.u.gray!.value = s.gray ?? 0.9;
+      p.render(this.renderer, this.ghostRT);
+    };
+    // （先抄 now：再渲别的时刻会用掉它所在的渲染目标）
+    add(now, [0, 1, 0]);
+    const { frame, t: sub } = SUBFRAME;
+    try {
+      for (const [d, rgb] of [[s.lag, [1, 0, 0]], [-s.lag, [0, 0, 1]]] as [number, [number, number, number]][]) {
+        SUBFRAME.frame = frame + d; SUBFRAME.t = sub + d;
+        add(this.scenes(Math.max(0, t + d), dt, false).outTex, rgb);
+      }
+    } finally { SUBFRAME.frame = frame; SUBFRAME.t = sub; }
+    return this.ghostRT.texture;
+  }
+
+  /** 调色套在一张渲染目标上，原地换掉（grade.ts）；没调过的条目什么都不做。 */
+  private gradeInPlace(rt: THREE.WebGLRenderTarget, list: EffectList) {
+    if (!list.length) return;
+    const pxs = rtScale(rt), tmp = this.clipFx.acquire(rt.width, rt.height, pxs);
+    this.clipFx.run(this.renderer, rt.texture, tmp, list, { pxs });
+    this.comp.draw(this.renderer, tmp.texture, rt, { mode: 'replace', premult: false });
+    this.clipFx.release(tmp);
+  }
+
+  /** Render and composite the scenes active at t, transitions included. */
+  private scenes(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; post: PostParams } {
+    const r = this.renderer;
+    const active = this.onAt(t).filter((e) => e.load).sort((a, b) => a.start - b.start);
     let post: PostParams = { ...DEFAULT_POST };
     let under: THREE.Texture | null = null;
     let outTex: THREE.Texture | null = null;
@@ -496,8 +702,10 @@ export class Engine {
       const prev = active[idx - 1], next = active[idx + 1];
       const tin = prev ? Math.min(1, (t - e.start) / Math.max(1e-3, prev.end - e.start)) : 1;
       const tout = next ? Math.max(0, (t - next.start) / Math.max(1e-3, e.end - next.start)) : 0;
+      if (rec?.error) this.note(e.id, rec.error);
       if (!rec?.scene) {
-        clearRT(r, rt, [0.25, 0.0, 0.0]);
+        // dark red: it failed; black: not loaded yet (the preview's first moments)
+        clearRT(r, rt, rec?.error ? [0.25, 0.0, 0.0] : [0, 0, 0]);
         under = rt.texture; outTex = rt.texture;
         return;
       }
@@ -505,24 +713,27 @@ export class Engine {
       const ts = Math.min(Math.max(t, e.start), e.end - 1e-6);
       // (sub-frames of one frame may step back within its shutter: not a seek)
       const sceneSeeked = seeked || rec.lastT < 0 || Math.abs(t - rec.lastT) > 0.25;
-      if (s.stateful && sceneSeeked) {
-        s.reset();
-        const from = Math.max(e.start, t - s.prerollMax);
-        const step = 1 / 60;
-        let first = true;
-        for (let pt = from; pt < t - step * 0.5; pt += step) {
-          s.render(this.frameFor(e, pt, first ? 0 : step, first, true, null, 1, 0), rt);
-          first = false;
-        }
-      }
       let ov: PostOverrides | void = undefined;
       glyphScope.id = e.id; glyphScope.t = t;
+      const held = r.info.memory.textures;
       try {
+        if (s.stateful && sceneSeeked) {
+          s.reset();
+          const from = Math.max(e.start, t - s.prerollMax);
+          const step = 1 / 60;
+          let first = true;
+          for (let pt = from; pt < t - step * 0.5; pt += step) {
+            s.render(this.frameFor(e, pt, first ? 0 : step, first, true, null, 1, 0), rt);
+            first = false;
+          }
+        }
         ov = s.render(this.frameFor(e, ts, sceneSeeked ? 0 : dt, sceneSeeked && !s.stateful, false, idx > 0 ? under : null, tin, tout), rt);
+        if (!rec.ownGrade) this.gradeInPlace(rt, gradeOf(e));
       } catch (err) {
-        console.error(`scene ${e.id} render error`, err);
+        this.fail(e.id, `scene ${e.id} render error`, err);
         clearRT(r, rt, [0.25, 0.0, 0.0]);
       }
+      rec.textures = (rec.textures ?? 0) + r.info.memory.textures - held;
       rec.lastT = t;
       post = { ...post, ...entryPost(e, t), ...(ov ?? {}), ...this.urlPost };
       if (idx > 0 && !s.handlesTransition && under && e.transition) {
@@ -533,7 +744,7 @@ export class Engine {
           this.transComp.render(t, target, e.transition(t, { from: under, to: rt.texture, lt, dur, p: Math.min(1, Math.max(0, lt / dur)) }));
           outTex = target.texture;
         } catch (err) {
-          console.error(`transition into ${e.id} error`, err);
+          this.fail(e.id, `transition into ${e.id} error`, err);
           outTex = rt.texture;
         }
       } else if (idx > 0 && !s.handlesTransition && under) {
@@ -548,20 +759,6 @@ export class Engine {
     });
 
     if (!outTex) { clearRT(r, this.rts[0]!, [0, 0, 0]); outTex = this.rts[0]!.texture; }
-    // effect clips: adjustment layers over the whole frame, across cuts
-    let k = 0;
-    for (const e of on) {
-      if (e.load) continue;
-      post = { ...post, ...entryPost(e, t), ...this.urlPost };
-      const list = e.effects?.(t, t - e.start) ?? [];
-      if (!list.some(Boolean)) continue;
-      const dst = this.clipRT[k]!;
-      try {
-        this.clipFx.run(r, outTex, dst, list, { pxs: SCALE, edge: e.edge ?? 'clamp' });
-        outTex = dst.texture;
-        k ^= 1;
-      } catch (err) { console.error(`effect clip ${e.id} error`, err); }
-    }
     return { outTex: outTex as THREE.Texture, post };
   }
 

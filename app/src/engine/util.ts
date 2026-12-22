@@ -51,11 +51,14 @@ export const ease = {
 export const prog = (x: number, a: number, b: number, fn: (t: number) => number = ease.linear) =>
   fn(clamp((x - a) / (b - a)));
 
-/** Damped spring response to a step at time 0 (value goes 0 -> 1 with overshoot). */
+/**
+ * Damped spring response to a step at time 0 (value goes 0 -> 1 with overshoot): starts at full speed, like something
+ * already moving when it is let go. From rest (no kink at the start): anim.ts springRest.
+ */
 export const springStep = (t: number, freq = 4, damping = 0.35) => {
   if (t <= 0) return 0;
   const w = TAU * freq;
-  return 1 - Math.exp(-damping * w * t) * Math.cos(w * Math.sqrt(1 - damping * damping) * t);
+  return 1 - Math.exp(-damping * w * t) * Math.cos(w * Math.sqrt(Math.max(0, 1 - damping * damping)) * t);
 };
 
 /** Exponential decay pulse after an event at time `t0` (1 at t0, fades with half-life `hl`). */
@@ -241,14 +244,4 @@ export function pointAtLength(pts: V2[], L: Float32Array, s: number): { x: numbe
   const seg = L[hi]! - L[lo]!;
   const u = seg > 0 ? (s - L[lo]!) / seg : 0;
   return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), angle: Math.atan2(b.y - a.y, b.x - a.x) };
-}
-
-/** Linear-space color from hex (for GL uniforms; applies sRGB->linear). */
-export function hexToLinear(hex: string): [number, number, number] {
-  const n = parseInt(hex.replace('#', ''), 16);
-  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const s = v / 255;
-    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  });
-  return c as [number, number, number];
 }

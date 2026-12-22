@@ -1,6 +1,10 @@
 #!/usr/bin/env bun
 // Offline renderer. Drives the app in headless Edge/Chrome (?export=1) and either
-//   stills:  bun scripts/render.ts stills --t 110.5,120 [--only id1,id2] [--out dir]
+//   stills:  bun scripts/render.ts stills --t 110.5,120,130:131:0.1 [--only id1,id2] [--out dir]
+//            （时刻，或 起:止:步长；只载入这些时刻用到的场景；某一张出错不影响别的，最后列出来。反复看图用下面的 serve）
+//   serve:   bun scripts/render.ts serve [--idle 30] [--port N]
+//            常驻预览：Vite、浏览器、页面一直开着，只监听 127.0.0.1。出图用 bun scripts/shot.ts 12.5,13（一张不到一秒，改了文件自动换上）；
+//            打印的地址在浏览器里打开就是带播放的预览。--idle 分钟没人用自己关（0 = 不关），占着显存，不用了就关
 //   sheet:   bun scripts/render.ts sheet --from 105 --to 120 [--n 12] [--cols 4] [--only ids] [--out file.png]   (or --times a,b,c | --cuts)
 //   perf:    bun scripts/render.ts perf --from 110 --to 115 [--only ids] [--samples 1] [--shutter 0.5]
 //            (frame times, and the GPU texture count every 60 frames: a count that keeps climbing is a VRAM leak)
@@ -20,6 +24,9 @@
 //            beats, bars, cuts; prints each segment's shape — 快出慢停, 对称缓动 … — and how far each key is from a beat)
 //   track:   bun scripts/render.ts track [--from a --to b] [--fps 30] [--out ../out/qa/track.json]
 //            (every frame: where each scene's tracked elements are on screen, Scene.track; for tools/qa/trackcheck.py)
+//   tone:    bun scripts/render.ts tone [--from a --to b] [--n 5] [--black 0.06] [--white 0.8] [--out ../out/qa/tone.json]
+//            不用参考片也能查发灰：每个条目中段取 --n 帧量亮度分位，报出黑位抬高（最暗的 1% 高过 --black）和高光不到顶（最亮的 1%
+//            低于 --white）的条目。纯黑边、细小的亮字不算。夜景、雾天本来就这样，只是挑出来给人看。--query grade=off 看没调过的
 //   glyphs:  bun scripts/render.ts glyphs [--from 0] [--to <end>] [--step 0.1]   (every character drawn in a font that lacks
 //            it — Canvas2D falls back to a system font, outlines come out blank; exit code 1 if any)
 //   --song <dir> (all modes): the song from <dir>/song.wav + audio.json + events.json (+ lyrics.json) instead of the
@@ -28,6 +35,8 @@
 //   --query k=v (all modes): extra URL parameters for the app (e.g. style=wire for look tests).
 //   --channel msedge (all modes): drive installed Edge (default here: msedge; there is no Chrome on this machine).
 //   --angle vulkan (all modes): the browser's GL backend (default: vulkan on Windows, metal on macOS; see ANGLE below).
+//   --no-lock (video, beatcheck, animatic): don't queue for the GPU. By default only one of these renders runs at a time, across
+//            projects and Blender (the render lock, scripts/common.ts); the others wait and say who holds it.
 // Times are SONG seconds; the video is the song from VIDEO_START to VIDEO_END (src/config.ts).
 // ffmpeg: $FFMPEG, PATH, or the known installs (scripts/common.ts). Output is BT.709 and tagged as such.
 // (a server for --url must serve THIS app; without --url a private no-HMR server is started for the run).
@@ -37,12 +46,20 @@
 import { chromium, type Page } from 'playwright-core';
 import { mkdirSync as mkdirSync0, existsSync } from 'node:fs';
 import path from 'node:path';
-import { config, findFfmpeg, killTree, ancestors, watchParents } from './common';
+import { checkArgs, config, findFfmpeg, findServe, frameNames, killTree, lockRender, orExit, parseSamples, parseTimes, watchParents, watchShells } from './common';
+import { brief, ContextLost, grabber } from './frames';
+import { serve } from './serve';
+import { TONE_LIMITS, toneIssues, type Tone } from '../src/engine/tone';
 // (Bun on Windows throws EEXIST for an existing directory with a non-ASCII path, even with recursive)
 const mkdirSync = (p: string, o: { recursive: boolean }) => { if (!existsSync(p)) mkdirSync0(p, o); };
 
 const argv = process.argv.slice(2);
-const mode = argv[0] ?? 'stills';
+const MODES = ['stills', 'serve', 'sheet', 'perf', 'video', 'beatcheck', 'animatic', 'info', 'scan', 'cues', 'curves', 'track', 'tone', 'glyphs', 'gpu'];
+const mode = argv[0] ?? '';
+if (!MODES.includes(mode)) { console.error(`第一个参数写要做什么：${MODES.join('、')}（用法见文件开头）`); process.exit(2); }
+const [, extra] = orExit(() => checkArgs(argv, ['from', 'to', 'n', 'cols', 'step', 'fps', 'scale', 'min-samples', 'max-samples', 'tol', 'shutter', 'crf', 'black', 'white', 'parent', 'idle', 'port'],
+  ['t', 'times', 'out', 'only', 'query', 'song', 'samples', 'preset', 'x264', 'af', 'channel', 'angle', 'url'], ['cuts', 'noaudio', 'headed', 'software', 'no-watch', 'no-lock']));
+if (extra !== undefined) { console.error(`多出来一个「${extra}」：时刻写在 --t 后面，时间段写 --from、--to`); process.exit(2); }
 const opt = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
 const flag = (k: string) => argv.includes(`--${k}`);
 const APP = path.resolve(import.meta.dir, '..');
@@ -51,9 +68,9 @@ const SCALE = Math.max(1, Math.round(+opt('scale', '1')!));
 const LW = config.W, LH = config.H;
 const OW = LW * SCALE, OH = LH * SCALE; // output size
 // --samples N (fixed) or --samples auto [--min-samples 4] [--max-samples 324] [--tol 3] (adaptive, see Engine.render)
-const SAMPLES = opt('samples', '1') === 'auto'
-  ? { min: +opt('min-samples', '4')!, max: +opt('max-samples', '324')!, tol: +opt('tol', '3')! }
-  : +opt('samples', '1')!;
+const SAMPLES = orExit(() => parseSamples(opt('samples', '1')!, { min: +opt('min-samples', '4')!, max: +opt('max-samples', '324')!, tol: +opt('tol', '3')! }));
+// --t / --times：先看懂再开浏览器
+const TIMES = orExit(() => (mode === 'stills' ? parseTimes(opt('t') ?? '0') : opt('times') ? parseTimes(opt('times')!) : null));
 const hist = (h: Record<string, number>) => Object.entries(h).sort((a, b) => +a[0] - +b[0]).map(([k, v]) => `${k}:${v}`).join(' ');
 const ROOT = path.resolve(APP, '..');
 const FFMPEG = findFfmpeg();
@@ -66,11 +83,12 @@ if (SONG && !existsSync(SONG_AUDIO)) throw new Error(`--song ${SONG}: ${SONG_AUD
 // the processes this run started (vite, ffmpeg): killed with their children however the run ends; the browser is
 // Playwright's (closed on exit), and an abort takes this process's whole tree down with it
 const kids = new Set<number>();
-let cleaned = false;
+let cleaned = false, unlock = () => {};
 function cleanup() {
   if (cleaned) return;
   cleaned = true;
   for (const pid of kids) killTree(pid);
+  unlock();
 }
 function abort(why: string, code = 1) {
   console.error(`\n${why}: stopping the render`);
@@ -81,28 +99,32 @@ function abort(why: string, code = 1) {
 process.on('exit', cleanup);
 process.on('SIGINT', () => abort('SIGINT', 130));
 process.on('SIGTERM', () => abort('SIGTERM', 143));
-if (!flag('no-watch')) watchParents(opt('parent') ? [+opt('parent')!] : ancestors(), () => abort('the process that started this render is gone'));
+const orphaned = () => abort('the process that started this render is gone');
+// (serve outlives the shell that started it: --idle or shot.ts --stop ends it)
+if (opt('parent')) watchParents([+opt('parent')!], orphaned); else if (!flag('no-watch') && mode !== 'serve') watchShells(orphaned);
 
 async function reachable(url: string) {
   try { const r = await fetch(url, { signal: AbortSignal.timeout(1500) }); return r.ok; } catch { return false; }
 }
 
-async function ensureServer(): Promise<{ url: string; stop: () => void }> {
+/** `live`：开着热更新（serve）；导出时关着，渲到一半改文件不会让页面重新载入。 */
+async function ensureServer(live: boolean): Promise<{ url: string; stop: () => void }> {
   // Only an explicit --url is reused: a server already on 5173 may belong to another project (several projects
   // share this engine), so by default every run starts its own server for this app.
   const url = opt('url');
   if (url) { if (await reachable(url)) return { url, stop: () => {} }; throw new Error(`--url ${url} is not reachable`); }
   // a port nobody answers on: with --strictPort a taken port makes our vite exit, and the run would then render
   // whichever project's server holds that port (it happened with other projects' renders running)
-  let port = 0;
-  for (let i = 0; i < 40 && !port; i++) { const p = 5300 + Math.floor(Math.random() * 500); if (!(await reachable(`http://localhost:${p}`))) port = p; }
+  let port = +(opt('port') ?? 0);
+  for (let i = 0; i < 40 && !port; i++) { const p = 5300 + Math.floor(Math.random() * 500); if (!(await reachable(`http://127.0.0.1:${p}`))) port = p; }
   if (!port) throw new Error('no free port in 5300-5799 for the render server');
   // no live reload: a file saved mid-render must not reload the page
   // (bun x, not bunx: started straight from this bun, no cmd.exe shim in between; --strictPort marks a render server,
   // kill-render.ts goes by it)
-  const proc = Bun.spawn([process.execPath, 'x', 'vite', '--port', String(port), '--strictPort'], { cwd: APP, stdout: 'ignore', stderr: 'ignore', env: { ...process.env, PDOOM_NO_HMR: '1' } });
+  const env = { ...process.env, PDOOM_NO_HMR: live ? undefined : '1' };
+  const proc = Bun.spawn([process.execPath, 'x', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: APP, stdout: 'ignore', stderr: 'ignore', env });
   kids.add(proc.pid);
-  const u = `http://localhost:${port}`;
+  const u = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100 && !(await reachable(u)); i++) {
     if (proc.exitCode !== null) throw new Error(`the render server (vite on ${port}) exited before answering: port taken? rerun`);
     await Bun.sleep(100);
@@ -122,6 +144,9 @@ async function ensureServer(): Promise<{ url: string; stop: () => void }> {
 const ANGLE_NAME = opt('angle', process.platform === 'darwin' ? 'metal' : process.platform === 'win32' ? 'vulkan' : '');
 const ANGLE = ANGLE_NAME ? [`--use-angle=${ANGLE_NAME}`] : [];
 
+// stills, sheets and the resident page load a scene when a frame first needs it; the others visit every scene anyway
+const LAZY = ['stills', 'sheet', 'serve', 'tone'].includes(mode);
+
 async function openPage(url: string) {
   const browser = await chromium.launch({
     channel: opt('channel', 'msedge'),
@@ -135,7 +160,7 @@ async function openPage(url: string) {
   const only = opt('only');
   // a video of a part of the song (each render-par chunk) loads only the scenes in it (main.ts ?span)
   const span = mode === 'video' && opt('from') && opt('to') ? `&span=${opt('from')},${opt('to')}` : '';
-  const modeQ = (mode === 'beatcheck' ? '&beatcheck=1' : mode === 'animatic' ? '&animatic=1' : mode === 'glyphs' ? '&glyphcheck=1' : '') + (SONG ? `&song=${encodeURIComponent(SONG)}` : '') + span;
+  const modeQ = (LAZY ? '&lazy=1' : '') + (mode === 'beatcheck' ? '&beatcheck=1' : mode === 'animatic' ? '&animatic=1' : mode === 'glyphs' ? '&glyphcheck=1' : '') + (SONG ? `&song=${encodeURIComponent(SONG)}` : '') + span;
   await page.goto(`${url}/?export=1${modeQ}${only ? `&only=${only}` : ''}${SCALE !== 1 ? `&scale=${SCALE}` : ''}${opt('query') ? `&${opt('query')}` : ''}`);
   await page.waitForFunction(() => (window as any).__pdoom?.ready || (window as any).__pdoom?.error, null, { timeout: 120000 });
   const err = await page.evaluate(() => (window as any).__pdoom.error);
@@ -149,8 +174,6 @@ async function openPage(url: string) {
   if (/SwiftShader|llvmpipe|Basic Render|no WebGL2/i.test(gpu) && !flag('software')) throw new Error(`--angle ${ANGLE_NAME || '(default)'} runs on ${gpu}, not the GPU: try --angle d3d11 (or --software to render anyway)`);
   const size: [number, number] = await page.evaluate(() => [(window as any).__pdoom.width ?? 0, (window as any).__pdoom.height ?? 0]);
   if (size[0] !== OW || size[1] !== OH) throw new Error(`app renders ${size[0]}x${size[1]}, expected ${OW}x${OH} (--scale ${SCALE})`);
-  const sceneErrors: string[] = await page.evaluate(() => (window as any).__pdoom.errors);
-  if (sceneErrors.length) console.error('SCENE ERRORS:\n' + sceneErrors.join('\n'));
   return { browser, page, logs };
 }
 
@@ -175,19 +198,26 @@ function contextLostError(at: number, cause?: unknown) {
   );
 }
 
+/** 一个个时刻出图；某一张出错不影响别的，最后一起报。 */
 async function stills(page: Page, times: number[], outDir: string) {
   mkdirSync(outDir, { recursive: true });
-  const files: string[] = [];
-  for (const t of times) {
-    const k: number = await page.evaluate(([t, s, sh]) => (window as any).__pdoom.still(t, s, sh), [t, SAMPLES, +opt('shutter', '0.5')!] as const);
-    const f = path.join(outDir, `f_${t.toFixed(2).padStart(7, '0')}.png`);
-    if (typeof SAMPLES !== 'number') console.log(`t=${t}: ${k} sub-frames`);
-    // at scale > 1 the canvas is shown downscaled on the page: save the full-res pixel buffer instead
-    if (SCALE !== 1) await Bun.write(f, Buffer.from(await page.evaluate(() => (window as any).__pdoom.png()), 'base64'));
-    else await page.screenshot({ path: f, clip: { x: 0, y: 0, width: LW, height: LH } });
-    files.push(f);
-  }
-  return files;
+  const files: string[] = [], wrong: string[] = [], names = frameNames(times), grab = grabber(page);
+  try {
+    for (const [i, t] of times.entries()) {
+      try {
+        const r = await grab.still(t, SAMPLES, +opt('shutter', '0.5')!), f = path.join(outDir, names[i]!);
+        if (typeof SAMPLES !== 'number') console.log(`t=${t}: ${r.samples} sub-frames`);
+        await Bun.write(f, r.png);
+        files.push(f);
+        for (const x of r.failures) wrong.push(`${t} s [${x.id}] ${brief(x.message)}`);
+      } catch (e) {
+        if (e instanceof ContextLost) throw e; // 后面的也出不来了
+        wrong.push(`${t} s 没有出图：${(e as Error).message}`);
+      }
+    }
+  } finally { grab.stop(); }
+  console.log(files.join('\n'));
+  if (wrong.length) { console.error(`出错的（场景出错时图里是暗红底）：\n${wrong.join('\n')}`); process.exitCode = 1; }
 }
 
 async function sheet(page: Page, times: number[], cols: number, out: string) {
@@ -215,6 +245,29 @@ async function sheet(page: Page, times: number[], cols: number, out: string) {
   await Bun.write(out, Buffer.from(dataUrl.split(',')[1]!, 'base64'));
 }
 
+/** 每个条目量几帧明暗，打印一张表，发灰的标出来。 */
+async function tone(page: Page, from: number, to: number, out: string) {
+  const lim = { black: +opt('black', String(TONE_LIMITS.black))!, white: +opt('white', String(TONE_LIMITS.white))! }, n = Math.max(1, Math.round(+opt('n', '5')!));
+  const tl: { id: string; start: number; end: number }[] = await page.evaluate(() => (window as any).__pdoom.timeline);
+  const rows: { id: string; start: number; end: number; times: number[]; tone: Tone | null; issues: string[] }[] = [];
+  const pc = (v: number) => v.toFixed(2).padStart(6);
+  console.log(`${'条目'.padEnd(14)}${'时间'.padEnd(16)}最暗1%   5%   中位   95%  最亮1%  色度`);
+  for (const e of tl.filter((x) => x.end > from && x.start < to)) {
+    // 中段取样：开头的闪、结尾的溶解不算这个镜头的样子
+    const len = e.end - e.start, a = e.start + Math.min(0.4, 0.3 * len), b = e.end - Math.min(0.25, 0.2 * len);
+    const times = Array.from({ length: n }, (_, i) => a + ((b - a) * (i + 0.5)) / n);
+    const t: Tone | null = await page.evaluate((x) => (window as any).__pdoom.tone(x), times);
+    const issues = t ? toneIssues(t, lim) : [];
+    rows.push({ id: e.id, start: e.start, end: e.end, times, tone: t, issues });
+    console.log(`${e.id.padEnd(16)}${`${e.start.toFixed(2)}–${e.end.toFixed(2)}`.padEnd(16)}${t ? [t.p1, t.p5, t.p50, t.p95, t.p99, t.chroma].map(pc).join(' ') : '  全黑，没有可量的'}`);
+    for (const m of issues) console.log(`    ! ${m}`);
+  }
+  const gray = rows.filter((r) => r.issues.length);
+  console.log(gray.length ? `${rows.length} 个条目里 ${gray.length} 个发灰：${gray.map((r) => r.id).join('、')}` : `${rows.length} 个条目都没有发灰`);
+  mkdirSync(path.dirname(out), { recursive: true });
+  await Bun.write(out, JSON.stringify({ limits: lim, entries: rows }, null, 1));
+}
+
 async function video(page: Page, from: number, to: number, fps: number, out: string) {
   mkdirSync(path.dirname(out), { recursive: true });
   // the review films (beatcheck, animatic) only have to be watchable: a fast encode
@@ -237,7 +290,7 @@ async function video(page: Page, from: number, to: number, fps: number, out: str
   const total = Math.round(to * fps) - Math.round(from * fps);
   const t0 = performance.now();
   const server = Bun.serve({
-    port: 0,
+    hostname: '127.0.0.1', port: 0,
     fetch(req, srv) { return srv.upgrade(req) ? undefined : new Response('ws only', { status: 400 }); },
     websocket: {
       maxPayloadLength: Math.max(64 * 1024 * 1024, OW * OH * 4 + 1024),
@@ -253,7 +306,7 @@ async function video(page: Page, from: number, to: number, fps: number, out: str
       },
     },
   });
-  const used: Record<string, number> = await page.evaluate((o) => (window as any).__pdoom.stream(o), { from, to, fps, ws: `ws://localhost:${server.port}`, samples: SAMPLES, shutter: +opt('shutter', '0.5')!, inflight: 4 });
+  const used: Record<string, number> = await page.evaluate((o) => (window as any).__pdoom.stream(o), { from, to, fps, ws: `ws://127.0.0.1:${server.port}`, samples: SAMPLES, shutter: +opt('shutter', '0.5')!, inflight: 4 });
   // wait for all frames to arrive
   while (frames < total) await Bun.sleep(20);
   ff.stdin.end();
@@ -264,23 +317,37 @@ async function video(page: Page, from: number, to: number, fps: number, out: str
   console.log(`sub-frames per frame (count:frames): ${hist(used)}`);
 }
 
-const { url, stop } = await ensureServer();
+if (mode === 'serve') {
+  const on = await findServe();
+  if (on) { console.log(`常驻预览已经开着：${on.preview}（出图用 bun scripts/shot.ts，关掉用 bun scripts/shot.ts --stop）`); process.exit(0); }
+}
+if (['video', 'beatcheck', 'animatic'].includes(mode) && !flag('no-lock')) unlock = await lockRender(`${path.basename(ROOT)} render.ts ${mode} ${opt('from', '')}–${opt('to', '')}`);
+const { url, stop } = await ensureServer(mode === 'serve');
 const { browser, page, logs } = await openPage(url);
+/** 载不起来的场景（用到才载的那几种方式要跑完才知道）。 */
+const sceneErrors = async () => {
+  const list: string[] = await page.evaluate(() => (window as any).__pdoom.errors);
+  if (list.length) console.error('SCENE ERRORS:\n' + list.join('\n'));
+};
+if (!LAZY) await sceneErrors();
 try {
-  if (mode === 'gpu') {
+  if (mode === 'serve') {
+    const query = Object.fromEntries(['scale', 'only', 'query', 'song'].flatMap((k) => (opt(k) === undefined ? [] : [[k, opt(k)!]])));
+    await serve({ page, preview: `${url}/`, query, idleMin: +opt('idle', '30')! });
+    logs.length = 0; // 开着的时候每次出图都报过了
+  } else if (mode === 'gpu') {
     console.log(await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl2')!;
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     }));
   } else if (mode === 'stills') {
-    const times = (opt('t') ?? '0').split(',').map(Number);
-    const files = await stills(page, times, opt('out', path.join(ROOT, 'out/stills'))!);
-    console.log(files.join('\n'));
+    await stills(page, TIMES!, opt('out', path.join(ROOT, 'out/stills'))!);
+    for (let i = logs.length - 1; i >= 0; i--) if (/^\[error\] scene \S+ (failed|render error)/.test(logs[i]!)) logs.splice(i, 1); // 上面已经一条一条报过
   } else if (mode === 'sheet') {
     const from = +opt('from', String(VIDEO_START))!, to = +opt('to', String(VIDEO_START + 10))!, n = +opt('n', '12')!;
     let times = Array.from({ length: n }, (_, i) => from + ((to - from) * i) / Math.max(1, n - 1));
-    if (opt('times')) times = opt('times')!.split(',').map(Number);
+    if (TIMES) times = TIMES;
     if (flag('cuts')) {
       // 4 frames around every timeline boundary: 2 frames before, 2 after
       const tl: { id: string; start: number }[] = await page.evaluate(() => (window as any).__pdoom.timeline);
@@ -344,6 +411,9 @@ try {
     console.log(`checked ${from}–${to} every ${step} s (and every scene's init): ${miss.length} missing glyph(s)`);
     for (const m of miss) console.log(`  ${m.ch} ${m.code}  ${m.how}  ×${m.n}  first ${m.first.toFixed(2)}s  scenes: ${m.scenes.join(', ')}  fonts: ${m.fonts.join(' | ')}`);
     if (miss.length) process.exitCode = 1;
+  } else if (mode === 'tone') {
+    const dur: number = await page.evaluate(() => (window as any).__pdoom.duration);
+    await tone(page, +opt('from', String(VIDEO_START))!, +opt('to', String(Math.min(dur, VIDEO_END)))!, path.resolve(opt('out', path.join(ROOT, 'out/qa/tone.json'))!));
   } else if (mode === 'cues') {
     const cues = await page.evaluate(() => (window as any).__pdoom.cues());
     const out = path.resolve(opt('out', path.join(ROOT, 'out/qa/cues.json'))!);
@@ -385,8 +455,9 @@ try {
     const dur: number = await page.evaluate(() => (window as any).__pdoom.duration);
     const def = mode === 'beatcheck' ? 'out/check/beatcheck.mp4' : 'out/animatic/animatic.mp4';
     await video(page, +opt('from', String(VIDEO_START))!, +opt('to', String(Math.min(dur, VIDEO_END)))!, +opt('fps', '30')!, path.resolve(opt('out', path.join(ROOT, def))!));
-  } else throw new Error(`unknown mode '${mode}'`);
-  const lost = await contextLost(page);
+  }
+  if (mode === 'sheet' || mode === 'tone') await sceneErrors();
+  const lost = mode === 'serve' ? null : await contextLost(page);
   if (lost) throw contextLostError(lost.at);
   if (logs.length) console.error('BROWSER LOG:\n' + logs.slice(0, 40).join('\n'));
 } catch (e) {

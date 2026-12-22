@@ -28,7 +28,8 @@
 import * as THREE from 'three';
 import { FSPass, SS_TAP, W, H } from '../../engine/gl';
 import { font, layout } from '../../engine/type';
-import { clamp, lerp, smoothstep, springStep, mulberry32, frameIdx, hexToLinear } from '../../engine/util';
+import { clamp, lerp, smoothstep, springStep, mulberry32, frameIdx } from '../../engine/util';
+import { linear } from '../../engine/color';
 import { signedDistance } from './edt';
 
 // ---------------------------------------------------------------- primitives
@@ -821,7 +822,7 @@ void main() {
 }`;
 
 const v4 = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
-const lin = (hex: string) => new THREE.Vector3(...hexToLinear(hex));
+const lin = (hex: string) => new THREE.Vector3(...linear(hex));
 
 /**
  * The liquid as one fullscreen pass into a linear HDR target: the studio (or `view.under`), the shadow, floor

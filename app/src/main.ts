@@ -1,11 +1,15 @@
-// Entry: preview player (default) or export mode (?export=1, driven by scripts/render.ts).
+// Entry: preview player (default) or export mode (?export=1, driven by scripts/render.ts; with &lazy=1 a scene loads when
+// a frame first needs it: stills, and the resident page of render.ts serve). Edits reach a running page through src/hot.ts.
 import { Engine, SONG_DIR, type AdaptiveSampling } from './engine/engine';
 import { glyphReport, installGlyphCheck } from './engine/glyphcheck';
+import { FramePipe } from './engine/framepipe';
 import { PW, PH, SCALE } from './engine/gl';
+import { swapped } from './candidates';
+import { HotReload, keepPosition, takePosition } from './hot';
 import { makeTimeline } from './timeline';
 import { VIDEO_START, AUDIO, W, H } from './config';
 import { loadTracks } from './engine/tracks';
-import type { SceneClass } from './engine/scene';
+import { loadGrade, strayGrades } from './engine/grade';
 
 const params = new URLSearchParams(location.search);
 const EXPORT = params.has('export');
@@ -14,7 +18,8 @@ const ONLY = params.get('only'); // comma-separated scene ids to load (faster st
 // canvases and render targets are made in its init, so a chunk of a parallel export would otherwise hold the whole
 // film's (at 4K ~1 GB of VRAM per browser, and the VRAM caps how many browsers run at once)
 const SPAN = params.get('span')?.split(',').map(Number);
-const FROM = params.get('t') ? parseFloat(params.get('t')!) : VIDEO_START;
+const resume = EXPORT ? null : takePosition(); // 改了引擎文件整页刷新的，回到刷新前的位置
+const FROM = resume?.t ?? (params.get('t') ? parseFloat(params.get('t')!) : VIDEO_START);
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 // physical size: W x H (src/config.ts) times ?scale= (the page CSS keeps showing it at W x H)
@@ -22,17 +27,18 @@ canvas.width = PW;
 canvas.height = PH;
 canvas.style.aspectRatio = `${W} / ${H}`;
 
-// ?swap=hook:hook_ink,drop:drop_b (render.ts --query swap=…): the entry 'hook' renders scenes/hook_ink.ts instead of its
-// own scene, same window and params. Parallel candidates: each sub-agent writes its own scene file and renders it in
-// the entry's place, nobody edits timeline.ts.
-const SWAP = new Map((params.get('swap') ?? '').split(',').filter((s) => s.includes(':')).map((s) => s.split(':', 2) as [string, string]));
-const sceneModules = import.meta.glob<{ default: SceneClass }>(['./scenes/*.ts', './library/scenes/*.ts']);
-const engine = new Engine(canvas, (ly, au) => makeTimeline(ly, au).map((e) => {
-  const file = SWAP.get(e.id);
-  if (!file) return e;
-  const m = sceneModules[`./scenes/${file}.ts`] ?? sceneModules[`./library/scenes/${file}.ts`];
-  return { ...e, load: m ?? (() => Promise.reject(new Error(`?swap: scene module not found: scenes/${file}.ts`))) };
-}));
+const engine = new Engine(canvas, swapped(makeTimeline));
+
+// 热更新：导出（render.ts 自己起的服务器）时关着，预览和 render.ts serve 开着
+let player: { refresh(): void; position(): [t: number, playing: boolean] } | null = null;
+const hot = import.meta.hot
+  ? new HotReload(import.meta.hot, engine, () => player?.refresh(), () => {
+    if (player) keepPosition(...player.position());
+    else if (resume) keepPosition(resume.t, resume.playing); // 上次刷新以后还没起来就又要刷新
+    else if (window.__pdoom) window.__pdoom.ready = false;
+  })
+  : null;
+if (import.meta.hot) import.meta.hot.accept('./timeline', (m) => hot?.timeline(m && swapped(m.makeTimeline)));
 
 declare global {
   interface Window { __pdoom: any }
@@ -46,10 +52,14 @@ async function boot() {
   const onlySet = ONLY ? new Set(ONLY.split(',')) : null;
   // (a 0.5 s margin: a frame's sub-frames reach half a shutter around it)
   const inSpan = SPAN?.length === 2 ? (e: { start: number; end: number }) => e.end > SPAN[0]! - 0.5 && e.start < SPAN[1]! + 0.5 : null;
-  // dragged keyframes (app/src/tracks.json, engine/tracks.ts): the preview and every export read the same file
-  await loadTracks();
-  await engine.init(onlySet || inSpan ? (e) => (!onlySet || onlySet.has(e.id)) && (!inSpan || inSpan(e)) : undefined);
+  // dragged keyframes (src/tracks.json, engine/tracks.ts) and per-entry grades (src/grade.json, engine/grade.ts): the
+  // preview and every export read the same files
+  await Promise.all([loadTracks(), loadGrade()]);
+  // the export modes that visit every scene load them all; stills and the preview load the ones they show
+  await engine.init(onlySet || inSpan ? (e) => (!onlySet || onlySet.has(e.id)) && (!inSpan || inSpan(e)) : undefined, !EXPORT || params.has('lazy'));
   TIMELINE = engine.timeline;
+  // （只载入一部分条目时，没载入的那些对不上是正常的）
+  if (!onlySet && !inSpan) for (const k of strayGrades(TIMELINE.filter((e) => e.load))) console.warn(`src/grade.json 里的「${k}」对不上任何条目：切点挪过、改了名，或者写错了，这条调色没有用上`);
   if (EXPORT) setupExport();
   else setupPlayer();
 }
@@ -61,17 +71,24 @@ function setupExport() {
   canvas.style.height = `${H}px`;
   // (three.js lets the browser restore a lost context, so by the time render.ts asks it may be back: remember the loss)
   let lostAt: number | null = null;
+  const pipes: Record<string, Promise<FramePipe>> = {};
   canvas.addEventListener('webglcontextlost', () => { lostAt ??= Number(window.__pdoom?.at); });
   window.__pdoom = {
     engine,
-    duration: engine.duration,
-    errors: engine.errors,
+    get duration() { return engine.duration; },
+    /** Scenes that failed to load, so far. */
+    get errors() { return engine.errors; },
+    /** What went wrong while the last frame was drawn (a scene that failed to load or to render): [{ id, message }]. */
+    get failures() { return engine.failures; },
+    /** 热更新处理到第几号、没换上去的改动（render.ts serve 出图前等它）。 */
+    get synced() { return hot?.synced ?? -1; },
+    get problems() { return Object.fromEntries(hot?.problems ?? []); },
     /** Output size in px (W x H times scale); stream() sends frames of width*height*4 bytes. */
     scale: SCALE,
     width: PW,
     height: PH,
     // scenes only: effect clips (TimelineEntry.effects) are not cuts
-    timeline: TIMELINE.filter((e) => e.load).map(({ id, start, end }) => ({ id, start, end })),
+    get timeline() { return TIMELINE.filter((e) => e.load).map(({ id, start, end }) => ({ id, start, end })); },
     /**
      * null while the WebGL context is fine; once the browser took it away (VRAM ran out, a driver reset), the song time
      * being rendered then (NaN if unknown), also when it has come back since. GPU calls on a lost context do nothing
@@ -100,39 +117,30 @@ function setupExport() {
     },
     /**
      * Render a single frame at t (seeks as needed). Returns the sub-frame count, or a promise of it when a scene had
-     * to load something first (Scene.prepare: await it; page.evaluate does).
+     * to be loaded (lazy) or had to load something first (Scene.prepare): await it; page.evaluate does.
      */
-    still(t: number, samples: number | AdaptiveSampling = 1, shutter = 0.5) {
+    still(t: number, samples: number | AdaptiveSampling = 1, shutter = 0.5): number | Promise<number> {
       window.__pdoom.at = t;
+      const load = engine.ensure(t);
+      if (load) return load.then(() => this.still(t, samples, shutter));
       const go = () => engine.render(t, 1 / 60, true, samples, shutter);
       const ready = engine.prepare(t, 1 / 60, samples, shutter);
       return ready ? ready.then(go) : go();
     },
-    /** The last rendered frame as a full-resolution (PW x PH) PNG, base64 (for stills at scale > 1). */
-    async png() {
-      const px = await engine.readPixelsAsync(), row = PW * 4;
-      const img = new ImageData(PW, PH);
-      for (let y = 0; y < PH; y++) img.data.set(px.subarray((PH - 1 - y) * row, (PH - y) * row), y * row); // bottom-up -> top-down
-      const oc = new OffscreenCanvas(PW, PH);
-      oc.getContext('2d')!.putImageData(img, 0, 0);
-      const b = new Uint8Array(await (await oc.convertToBlob({ type: 'image/png' })).arrayBuffer());
-      let s = '';
-      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-      return btoa(s);
+    /** 这几个时刻各渲一帧，合在一起量明暗（engine/tone.ts；render.ts tone）。 */
+    async tone(times: number[]) {
+      const { toneOf } = await import('./engine/tone'), frames: Uint8Array[] = [];
+      for (const t of times) { await this.still(t); frames.push(await engine.readPixelsAsync()); }
+      return toneOf(frames, PW, PH);
     },
     /**
-     * Render [from, to) at fps and stream raw RGBA frames (bottom-up) over a WebSocket.
-     * Returns when all frames were sent, with a histogram of sub-frames per frame. With `inflight`, the
-     * receiver acknowledges each frame it has handed on (a text message with its running count) and at
-     * most `inflight` frames are unacknowledged:
+     * Render [from, to) at fps and stream raw RGBA frames (bottom-up) over a WebSocket (engine/framepipe.ts).
+     * Returns when all frames were handed on, with a histogram of sub-frames per frame. The receiver acknowledges each
+     * frame it has handed on (a text message with its running count) and at most `inflight` frames are unacknowledged:
      * backpressure from the encoder, so a slow encode (4K) cannot pile frames up in the receiver's memory.
      */
     async stream(opts: { from: number; to: number; fps: number; ws: string; samples?: number | AdaptiveSampling; shutter?: number; inflight?: number }) {
-      const ws = new WebSocket(opts.ws);
-      ws.binaryType = 'arraybuffer';
-      let acked = 0;
-      ws.onmessage = (e) => { if (typeof e.data === 'string') acked = Math.max(acked, +e.data || 0); };
-      await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = (e) => rej(e); });
+      const pipe = await FramePipe.open(opts.ws);
       const dt = 1 / opts.fps;
       const n0 = Math.round(opts.from * opts.fps), n1 = Math.round(opts.to * opts.fps);
       const buf = new Uint8Array(PW * PH * 4);
@@ -154,14 +162,16 @@ function setupExport() {
         const k = engine.render(n * dt, dt, false, S, SH);
         used[k] = (used[k] ?? 0) + 1;
         await engine.readPixelsAsync(buf);
-        if (opts.inflight) while (n - n0 - acked >= opts.inflight) await new Promise((r) => setTimeout(r, 2));
-        while (ws.bufferedAmount > 64 * 1024 * 1024) await new Promise((r) => setTimeout(r, 2));
-        ws.send(buf);
-        if (n % 30 === 0) await new Promise((r) => setTimeout(r, 0)); // let the socket flush
+        await pipe.send(buf, opts.inflight ?? 4);
       }
-      while (ws.bufferedAmount > 0) await new Promise((r) => setTimeout(r, 5));
-      ws.close();
+      await pipe.close();
       return used;
+    },
+    /** Send the last rendered frame's pixels to a WebSocket; resolves once they have arrived (scripts/frames.ts). */
+    async send(url: string) {
+      const pipe = await (pipes[url] ??= FramePipe.open(url));
+      await pipe.send(await engine.readPixelsAsync());
+      await pipe.flush();
     },
   };
   window.__pdoom.ready = true;
@@ -176,30 +186,54 @@ function setupPlayer() {
   const info = document.getElementById('info')!;
   const marks = document.getElementById('marks')!;
   const errs = document.getElementById('errs')!;
-  scrub.max = String(engine.duration);
   scrub.step = '0.001';
-  if (engine.errors.length) { errs.textContent = engine.errors.join('\n\n'); errs.style.display = 'block'; }
+  /** 时间轴上的条目和错误面板：开始时、热更新换掉东西以后重画。 */
+  const refresh = () => {
+    scrub.max = String(engine.duration);
+    marks.replaceChildren(...TIMELINE.map((e) => {
+      const m = document.createElement('div');
+      m.className = 'mark';
+      m.style.left = `${(e.start / engine.duration) * 100}%`;
+      m.style.width = `${((e.end - e.start) / engine.duration) * 100}%`;
+      m.title = `${e.id} ${e.start.toFixed(2)}–${e.end.toFixed(2)}`;
+      m.textContent = e.id;
+      m.onclick = () => seek(e.start);
+      return m;
+    }));
+    void fill();
+  };
+  /** 先载眼前的场景，其余的在后面一个一个补上，从接下来要放到的开始。 */
+  const fill = async () => {
+    showErrors();
+    if (filling) return;
+    filling = true;
+    await engine.ensure(t);
+    while (await engine.loadNext(t)) showErrors();
+    filling = false;
+    showErrors();
+  };
+  const showErrors = () => {
+    const list = [...engine.errors, ...[...(hot?.problems ?? [])].map(([f, m]) => `${f}：${m}`)];
+    errs.textContent = list.join('\n\n');
+    errs.style.display = list.length ? 'block' : 'none';
+  };
 
-  for (const e of TIMELINE) {
-    const m = document.createElement('div');
-    m.className = 'mark';
-    m.style.left = `${(e.start / engine.duration) * 100}%`;
-    m.style.width = `${((e.end - e.start) / engine.duration) * 100}%`;
-    m.title = `${e.id} ${e.start.toFixed(2)}–${e.end.toFixed(2)}`;
-    m.textContent = e.id;
-    m.onclick = () => seek(e.start);
-    marks.appendChild(m);
-  }
-
-  let t = FROM;
+  let t = FROM, filling = false;
   let curves: { toggle(): void; frame(): void } | null = null;
   let playing = false;
   let loop: [number, number] | null = null;
   let lastAudioT = 0, lastPerf = 0;
   const seek = (x: number) => { t = Math.max(0, Math.min(engine.duration - 0.001, x)); audio.currentTime = t; };
-  seek(t);
+  player = { refresh, position: () => [t, playing] };
 
-  const toggle = () => { playing = !playing; if (playing) { audio.currentTime = t; audio.play(); } else audio.pause(); };
+  const toggle = () => {
+    playing = !playing;
+    // （刷新以后浏览器可能不许自动出声：那就停在原来的位置，等人按空格）
+    if (playing) { audio.currentTime = t; audio.play().catch(() => { playing = false; }); } else audio.pause();
+  };
+  seek(t);
+  refresh();
+  if (resume?.playing) toggle();
   canvas.onclick = toggle;
   scrub.oninput = () => seek(parseFloat(scrub.value));
   window.addEventListener('keydown', (ev) => {
@@ -239,6 +273,7 @@ function setupPlayer() {
     // scenes that load per frame (Scene.prepare) start loading now and show what they have until it arrives
     let failed = '';
     try {
+      void engine.ensure(t);
       void engine.prepare(t, 1 / 60);
       engine.render(t, 1 / 60);
       curves?.frame();
@@ -254,20 +289,10 @@ function setupPlayer() {
     if (now - fpsT > 500) { fps = (frames * 1000) / (now - fpsT); frames = 0; fpsT = now; }
     const e = TIMELINE.find((x) => t >= x.start && t < x.end);
     const l = engine.lyrics.lineAt(t);
-    info.textContent = `song ${t.toFixed(2)}s  video ${(t - VIDEO_START).toFixed(2)}s  bar ${engine.audio.barAt(t).toFixed(2)}  ${engine.audio.bpmAt(t).toFixed(1)} BPM  [${e?.id ?? '—'}]  ${fps.toFixed(0)}fps   ${l ? `line ${l.i} (${[...l.text].length} chars)` : ''}${loop ? '  LOOP' : ''}${failed ? `   ERROR: ${failed}` : ''}`;
+    info.textContent = `song ${t.toFixed(2)}s  video ${(t - VIDEO_START).toFixed(2)}s  bar ${engine.audio.barAt(t).toFixed(2)}  ${engine.audio.bpmAt(t).toFixed(1)} BPM  [${e?.id ?? '—'}]  ${fps.toFixed(0)}fps   ${l ? `line ${l.i} (${[...l.text].length} chars)` : ''}${loop ? '  LOOP' : ''}${engine.waiting ? `  还有 ${engine.waiting} 个场景在载入` : ''}${failed ? `   ERROR: ${failed}` : ''}`;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-
-  // Vite HMR: re-instantiate scenes whose module changed
-  if (import.meta.hot) {
-    import.meta.hot.on('vite:afterUpdate', (payload: any) => {
-      for (const u of payload.updates ?? []) {
-        const m = /scenes\/([\w-]+)\.ts/.exec(u.path ?? '');
-        if (m) for (const e of TIMELINE) if (e.id === m[1] || (e as any).file === m[1]) engine.reload(e.id);
-      }
-    });
-  }
 }
 
 boot().catch((e) => {

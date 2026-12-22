@@ -1,6 +1,9 @@
-// 效果栈的纯函数测试（engine/effects.ts）：曲线表、带点参数随留边平移、留边：bun test tests/effects.test.ts
+// 效果栈的纯函数测试（engine/effects.ts、engine/effects/）：曲线表、带点参数随留边平移、留边，和每种效果传给着色器的
+// uniform 对不对得上（不需要显卡）：bun test tests/effects.test.ts
 import { expect, test } from 'bun:test';
-import { curveTable, effectPad, shiftEffect, type Effect } from '../src/engine/effects';
+import * as THREE from 'three';
+import { Fx, curveTable, effectPad, shiftEffect, type Effect } from '../src/engine/effects';
+import { HEAD, setUniforms, uniformsOf, type EffectOf, type RunCtx, type Value } from '../src/engine/effects/core';
 
 const near = (a: number, b: number, eps = 1e-4) => expect(Math.abs(a - b)).toBeLessThan(eps);
 
@@ -49,4 +52,60 @@ test('effectPad: glows and moves get room, light rays scale with the layer, colo
   near(effectPad({ type: 'lightRays', length: 0.5 }, [300, 400]), 250);
   expect(effectPad({ type: 'curves', rgb: [[0.5, 0.6]] })).toBe(0);
   expect(effectPad({ type: 'linearWipe', completion: 0.5 })).toBe(0);
+});
+
+// ---- 每种效果跑一遍，不真的画：记下画了哪几遍、给了哪些 uniform
+const tex = new THREE.Texture();
+/** 每种效果一组中间值；漏写一种，类型检查会报错。 */
+const SAMPLE: { [K in Effect['type']]: EffectOf<K> } = {
+  blur: { type: 'blur', radius: 4 }, directionalBlur: { type: 'directionalBlur', length: 30 }, radialBlur: { type: 'radialBlur', amount: 0.2 },
+  gradientMap: { type: 'gradientMap', stops: ['#102040', '#ffd27a'] }, fill: { type: 'fill', color: '#ff2d6f' }, levels: { type: 'levels', inBlack: 0.1 },
+  hueSat: { type: 'hueSat', hue: 90 }, invert: { type: 'invert' }, threshold: { type: 'threshold' }, posterize: { type: 'posterize', levels: 4 }, exposure: { type: 'exposure', stops: 1 }, overexpose: { type: 'overexpose' }, desaturate: { type: 'desaturate' },
+  mosaic: { type: 'mosaic', size: 8 }, wash: { type: 'wash', color: '#f71d13' }, glow: { type: 'glow', deep: true, color: '#fff' }, halftone: { type: 'halftone', ink: '#000' }, noise: { type: 'noise' },
+  transform: { type: 'transform', rotation: 10 }, offset: { type: 'offset', shift: [30, 0] }, tile: { type: 'tile', extend: 10 }, displace: { type: 'displace' }, wave: { type: 'wave' },
+  blockGlitch: { type: 'blockGlitch' }, rgbSplit: { type: 'rgbSplit' }, radialSplit: { type: 'radialSplit', amount: 6 }, tear: { type: 'tear' }, dropShadow: { type: 'dropShadow', softness: 3 }, stroke: { type: 'stroke', color: '#fff' },
+  reveal: { type: 'reveal', map: tex, t: 0.5, front: '#fff' }, bulge: { type: 'bulge', amount: 0.5 }, spherize: { type: 'spherize' }, twirl: { type: 'twirl', angle: 120 },
+  ripple: { type: 'ripple' }, polar: { type: 'polar' }, bend: { type: 'bend', amount: 15 }, lensDistort: { type: 'lensDistort', amount: 0.4 },
+  meshWarp: { type: 'meshWarp', grid: [[[0, 0], [0, 0]], [[0, 0], [15, -10]]] }, displacementMap: { type: 'displacementMap', map: tex },
+  puppet: { type: 'puppet', pins: [{ at: [30, 30], to: [40, 30] }] }, shatter: { type: 'shatter', time: 0.15 },
+  linearWipe: { type: 'linearWipe', completion: 0.5 }, radialWipe: { type: 'radialWipe', completion: 0.5 }, irisWipe: { type: 'irisWipe', completion: 0.5, sides: 5 },
+  venetianBlinds: { type: 'venetianBlinds', completion: 0.5 }, blockDissolve: { type: 'blockDissolve', completion: 0.5 }, dotDissolve: { type: 'dotDissolve', completion: 0.5 }, gradientWipe: { type: 'gradientWipe', completion: 0.5, map: tex },
+  pageTurn: { type: 'pageTurn', completion: 0.4, back: tex }, cardWipe: { type: 'cardWipe', completion: 0.5 }, curves: { type: 'curves', rgb: [[0.5, 0.6]] },
+  colorBalance: { type: 'colorBalance', shadows: [0, 0, 0.4] }, brightnessContrast: { type: 'brightnessContrast', contrast: 0.4 }, leaveColor: { type: 'leaveColor', color: '#e4001c' },
+  innerShadow: { type: 'innerShadow', softness: 3 }, innerGlow: { type: 'innerGlow' }, outerGlow: { type: 'outerGlow' }, bevel: { type: 'bevel' },
+  gradientOverlay: { type: 'gradientOverlay', stops: ['#ff2d6f', '#2b6cff'] }, chromaKey: { type: 'chromaKey' }, lumaKey: { type: 'lumaKey' }, matteChoke: { type: 'matteChoke', amount: 3 },
+  lightRays: { type: 'lightRays', threshold: 0.6, color: '#ffd27a' }, lensFlare: { type: 'lensFlare', position: [130, 40] }, lightLeak: { type: 'lightLeak' },
+  custom: { type: 'custom', frag: 'vec4 effect(vec2 uv, vec2 p) { return samp(uv) * k + texture(tx, uv) * v.x; }', uniforms: { k: 2, v: [1, 2, 3], tx: tex } },
+};
+class SpyFx extends Fx {
+  seen: { name: string; values: Record<string, Value>; frag?: string }[] = [];
+  override draw(name: string, _c: RunCtx, _s: THREE.Texture, _d: THREE.WebGLRenderTarget, values: Record<string, Value> = {}, frag = Fx.glsl[name]) { this.seen.push({ name, values, frag }); }
+  // 碎裂和操控点自己画网格，要显卡：换成直接给一张图
+  override get shatter() { return { render: () => ({ texture: tex }) } as unknown as Fx['shatter']; }
+  override get puppet() { return { render: () => ({ texture: tex }) } as unknown as Fx['puppet']; }
+}
+const SHARED = new Set(Object.keys(uniformsOf(HEAD)));
+
+test('每种效果：着色器里声明的 uniform 都给了值，给的名字着色器里都有', () => {
+  const ctx = { W: 320, H: 180, pxs: 1, edge: 0, inner: new THREE.Vector4(0, 0, 1, 1) } as RunCtx;
+  for (const e of Object.values(SAMPLE) as Effect[]) {
+    const fx = new SpyFx();
+    fx.apply(e, ctx, tex, new THREE.WebGLRenderTarget(320, 180));
+    expect(fx.seen.length).toBeGreaterThan(0);
+    for (const p of fx.seen) {
+      const u = uniformsOf(HEAD + p.frag);
+      expect(p.frag, `${e.type}：没有着色器 ${p.name}`).toBeDefined();
+      setUniforms(u, p.values); // 名字写错会抛
+      const missing = Object.keys(u).filter((k) => !SHARED.has(k) && !(k in p.values));
+      expect(missing, `${e.type}：着色器 ${p.name} 的这些 uniform 没给值`).toEqual([]);
+    }
+  }
+});
+
+test('uniformsOf 认得数组、精度限定和一行多个；setUniforms 不认识的名字报错', () => {
+  const u = uniformsOf('uniform highp sampler2D a; uniform float k, w[3]; uniform vec3 cols[8]; uniform bool on;');
+  expect(Object.keys(u)).toEqual(['a', 'k', 'w', 'cols', 'on']);
+  expect(u.w!.value).toEqual([0, 0, 0]);
+  expect(u.cols!.value.length).toBe(8);
+  expect(() => setUniforms(u, { kk: 1 })).toThrow('kk');
 });

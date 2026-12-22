@@ -85,8 +85,9 @@
 // 坐标：逻辑像素，y 向下，z 往屏幕里；角度顺时针为正。2D 图层不看摄像机；3D 图层在 z = 0、默认摄像机下和 2D 一样大。
 // 性能：没有效果、蒙版的 Canvas / 纹理 / 纯色层直接一次合成；有效果的层多一张图层大小的渲染目标和每个效果的 pass。
 import * as THREE from 'three';
-import { FSPass, Layer2D, SCALE, W as CW, H as CH, clearRT, makeRT, rtScale, setRtScale, type BlendMode, type Compositor, type Lighting, type LightGPU, type MatteMode, type ShadowMap } from './gl';
-import { Fx, effectPad, linear, shiftEffect, type Edge, type Effect, type EffectList } from './effects';
+import { FSPass, Layer2D, SCALE, W as CW, H as CH, clearRT, makeRT, rtScale, setRtScale, type BlendMode, type CompositeOpts, type Compositor, type Lighting, type LightGPU, type MatteMode, type ShadowMap } from './gl';
+import { linear } from './color';
+import { Fx, effectPad, shiftEffect, type Edge, type Effect, type EffectList } from './effects';
 import { Path } from './shape';
 import { shutterT } from './util';
 import { Space, cameraPose, defaultZoom, projectComp, type Camera, type SpaceOpts } from './space';
@@ -761,13 +762,15 @@ export class Comp {
       const ts = rtScale(target), bd = this.fx.acquire(target.width, target.height, ts), res = this.fx.acquire(target.width, target.height, ts);
       comp.draw(r, target.texture, bd, { mode: 'replace', premult: false });
       this.fx.run(r, bd.texture, res, effects, { pxs: ts, edge: l.edge ?? 'clamp' });
-      let src = res;
+      let limit: Pick<CompositeOpts, 'matte' | 'matteMode' | 'mattePremult'> = { matte: mt, matteMode, mattePremult: false };
       if (l.masks?.length) {
         const m = this.maskTexture(e.key, l.masks, t, target.width / ts, target.height / ts, 0, ts);
-        comp.draw(r, res.texture, bd, { mode: 'replace', premult: false, matte: m, matteMode: 'alpha' });
-        src = bd;
+        // (masks and a track matte: multiplied into one)
+        if (mt) comp.draw(r, m, bd, { mode: 'replace', ...limit });
+        limit = mt ? { matte: bd.texture, mattePremult: false } : { matte: m };
       }
-      comp.draw(r, src.texture, target, { mode, opacity, tint, premult: false, matte: mt, matteMode, mattePremult: false });
+      // 效果的结果换掉底下的画面，不是叠上去：散掉、擦掉的地方要真的没了，半透明的边不能叠两遍
+      comp.draw(r, res.texture, target, { mode: mode === 'normal' ? 'mix' : mode, opacity, tint, premult: false, ...limit });
       this.fx.release(bd); this.fx.release(res);
       return;
     }

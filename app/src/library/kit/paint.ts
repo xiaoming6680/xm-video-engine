@@ -6,7 +6,7 @@
 // the engine's bloom and tone curve still run after it.
 import * as THREE from 'three';
 import { FSPass, W, H, SCALE } from '../../engine/gl';
-import { hexToLinear } from '../../engine/util';
+import { linear } from '../../engine/color';
 
 // Example colours, dark to light (the default ramps; pass your own 8-colour ramps to the constructor)
 export const COVER_RAMP_HEX = ['#0c1c35', '#182d51', '#324173', '#424484', '#7668a5', '#b197be', '#eddce3', '#f6eaee'];
@@ -104,7 +104,7 @@ void main() {
 export class PaintPass {
   pass: FSPass;
   constructor(ramp: string[] = COVER_RAMP_HEX, ramp2: string[] = COVER_RAMP2_HEX) {
-    const RAMP = ramp.map(hexToLinear), RAMP2 = ramp2.map(hexToLinear);
+    const RAMP = ramp.map(linear), RAMP2 = ramp2.map(linear);
     this.pass = new FSPass(FS, {
       src: { value: null }, depthTex: { value: null },
       texel: { value: new THREE.Vector2(1 / (W * SCALE), 1 / (H * SCALE)) },

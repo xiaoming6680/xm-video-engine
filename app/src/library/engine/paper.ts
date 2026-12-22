@@ -9,6 +9,7 @@
 // 步进 + 手放抖动、剪刀边是几刀直线、撕边带白色纤维、照片真半调、扫描纸纹、影子随抬起高度、机位按 6 fps 步进。
 // 上面较早的函数（PaperStage、roughPath、cut 的默认影子……）行为不变。
 import * as THREE from 'three';
+import { srgb } from '../../engine/color';
 import { clamp, hash, lerp, ease, noise1, noise2, stepT, handJitter, smoothstep, TAU } from '../../engine/util';
 import { W, H, SCALE, Layer2D } from '../../engine/gl';
 import { slap, liftShadow, type Pose as LiftPose, type SlapOpts, type ShadowOpts } from '../kit/tactile';
@@ -235,13 +236,6 @@ export function pictoBack(c: CanvasRenderingContext2D, phase: number, x: number,
 /** Flat ground shadow: a squashed ellipse. */
 export function footShadow(c: CanvasRenderingContext2D, x: number, y: number, w: number, a = 0.22) {
   c.fillStyle = `rgba(30,20,10,${a})`; c.beginPath(); c.ellipse(x, y, w, w * 0.14, 0, 0, Math.PI * 2); c.fill();
-}
-
-/** A 4-point sparkle star (the wish / the stars). */
-export function sparkle(c: CanvasRenderingContext2D, x: number, y: number, r: number, col: string, thin = 0.16) {
-  c.fillStyle = col; c.beginPath();
-  for (let i = 0; i < 8; i++) { const rr = i % 2 ? r * thin : r, a = (i / 8) * Math.PI * 2 - Math.PI / 2; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-  c.closePath(); c.fill();
 }
 
 // ================================================================== 拼贴（2D、按拍步进）
@@ -737,18 +731,13 @@ export interface HalftoneOpts {
   pxScale?: number;
 }
 
-const hexRgb = (s: string): [number, number, number] => {
-  const n = parseInt(s.replace('#', ''), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-};
-
 /**
  * A true one-ink halftone of a picture (06 prep.py halftone_mono): luminance → dot screen (anti-aliased spot-function
  * threshold) in `ink` on `paper`, with `tone` of the continuous image left under the dots. Alpha is kept.
  */
 export function halftoneMono(src: HTMLCanvasElement, o: HalftoneOpts = {}): HTMLCanvasElement {
   const k = o.pxScale ?? 1, period = (o.period ?? 6.5) * k, angle = o.angle ?? 45, lo = o.lo ?? 0.06, hi = o.hi ?? 0.93, gamma = o.gamma ?? 0.95, tone = o.tone ?? 0.3;
-  const ink = hexRgb(o.ink ?? '#1c1814'), pap = hexRgb(o.paper ?? '#f4e2bf'), aa = 1.6 / period;
+  const ink = srgb(o.ink ?? '#1c1814'), pap = srgb(o.paper ?? '#f4e2bf'), aa = 1.6 / period;
   const ca = Math.cos((angle * Math.PI) / 180), sa = Math.sin((angle * Math.PI) / 180), fr = TAU / period;
   const out = document.createElement('canvas');
   out.width = src.width; out.height = src.height;
@@ -806,7 +795,7 @@ export function paperSheet(scan: HTMLImageElement | HTMLCanvasElement, w: number
   const pat = c.createPattern(scan, 'repeat')!, sw = scan.width, shh = scan.height;
   pat.setTransform(new DOMMatrix().scaleSelf(g * sc, g * sc).translateSelf(-Math.floor(hash(seed, 1) * sw), -Math.floor(hash(seed, 2) * shh)));
   c.fillStyle = pat; c.fillRect(0, 0, cw, ch);
-  const img = c.getImageData(0, 0, cw, ch), d = img.data, col = hexRgb(base);
+  const img = c.getImageData(0, 0, cw, ch), d = img.data, col = srgb(base);
   let mean = 0;
   for (let i = 0; i < d.length; i += 4) mean += d[i]! * 0.3 + d[i + 1]! * 0.59 + d[i + 2]! * 0.11;
   mean /= d.length / 4;

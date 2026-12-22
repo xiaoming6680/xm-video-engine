@@ -2,6 +2,8 @@
 import { expect, test } from 'bun:test';
 import { damped, popChar, popOut, idleWiggle, beatHop, slamIn, boil, burstPoints, focusQuads } from '../src/library/kit/textfx';
 import { tier, TIER, flick, decode, rollDigits, hitT } from '../src/library/kit/termhud';
+import { springRest } from '../src/engine/anim';
+import { randomGlyph } from '../src/engine/decode';
 import { SUBFRAME } from '../src/engine/subframe';
 
 const near = (a: number, b: number, eps = 1e-3) => expect(Math.abs(a - b)).toBeLessThan(eps);
@@ -11,6 +13,10 @@ function inFrame<T>(f: number, fn: () => T): T {
   SUBFRAME.frame = f;
   try { return fn(); } finally { SUBFRAME.frame = prev; }
 }
+
+test('damped 就是 anim.ts 的 springRest，只是按弧度每秒给频率', () => {
+  for (const t of [0.01, 0.1, 0.3, 1]) near(damped(t, 0.5, 20), springRest(t, 20 / (2 * Math.PI), 0.5), 1e-12);
+});
 
 test('damped: from rest, peaks 1.15 at frame 5 (30 fps), settles', () => {
   expect(damped(0)).toBe(0);
@@ -167,4 +173,11 @@ test('hitT: the impact frame is one instant; other frames keep their shutter', (
   inFrame(12 + 1 / 60, () => {
     expect(hitT(12 + 1 / 60 + 0.002, [12])).toBe(12 + 1 / 60 + 0.002);
   });
+});
+
+test('randomGlyph：同样的数同一个字，换一步就换字，都在字表里', () => {
+  const set = [...'ABCDEFGHIJ'];
+  expect(randomGlyph(set, 3, 7, 1)).toBe(randomGlyph(set, 3, 7, 1));
+  const seen = new Set(Array.from({ length: 200 }, (_, k) => randomGlyph(set, 3, k, 1)));
+  expect(seen.size).toBe(10);
 });

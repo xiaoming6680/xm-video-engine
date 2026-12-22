@@ -10,12 +10,11 @@
 // Ascii-rendered grid look the same).
 import * as THREE from 'three';
 import type { GlyphAtlas } from '../engine/ascii';
+import { toLinear } from '../../engine/color';
 import { W, H } from '../../engine/gl';
 import { hash } from '../../engine/util';
 
 export interface GlyphCell { x: number; y: number; g: number; color: [number, number, number]; l: number }
-
-const lin = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
 
 /**
  * The glyph grid of a picture on a canvas that covers the frame (any backing size): cells `cell` px tall (logical),
@@ -35,7 +34,7 @@ export function cellsFromCanvas(cv: HTMLCanvasElement, atlas: GlyphAtlas, o: { c
     let r = 0, g = 0, b = 0;
     for (const [dx, dy] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) {
       const p = at(x + dx * cw, y + dy * ch), a = p[3] / 255;
-      r += lin(p[0]) * a; g += lin(p[1]) * a; b += lin(p[2]) * a;
+      r += toLinear(p[0] / 255) * a; g += toLinear(p[1] / 255) * a; b += toLinear(p[2] / 255) * a;
     }
     r /= 4; g /= 4; b /= 4;
     // brightness: luma, or the brightest channel ('max': a saturated colour counts as bright, so it gets dense glyphs)

@@ -18,6 +18,7 @@
 //   lens.render(r, rtB, out, { x, y, hx: 200, hy: 110 }, { on: 1, mag: 1.3 });   // 最后一步：rtB → out
 import * as THREE from 'three';
 import { FSPass, Layer2D, makeRT, W, H } from '../../engine/gl';
+import { srgb } from '../../engine/color';
 import { clamp } from '../../engine/util';
 
 export type Vec3 = [number, number, number];
@@ -152,11 +153,6 @@ export const SPECTRUM: readonly Vec3[] = [
 
 /** Height of a squircle bevel `x` (0 at the rim … 1 where the plateau starts) in: (1 − (1 − x)^e)^(1/e). */
 export const bezelHeight = (x: number, e = 2.5) => Math.pow(1 - Math.pow(1 - clamp(x), e), 1 / e);
-
-const hexRGB = (h: string): Vec3 => {
-  const n = parseInt(h.replace('#', ''), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-};
 
 // ---------------------------------------------------------------- GLSL shared by the passes
 
@@ -357,7 +353,7 @@ export class Aurora {
       const b = this.blobs[i]!, [x, y] = b.path(t);
       B[i]!.set(x * sx, y * sy, b.rx * sy, b.intensity);
       E[i]!.set(b.ry * sy, (b.angle * Math.PI) / 180 + 0.08 * Math.sin(t * 0.3 + i));
-      Cc[i]!.set(...hexRGB(b.color));
+      Cc[i]!.set(...srgb(b.color));
     }
     u.nBlob!.value = n;
     u.t!.value = t;
@@ -366,7 +362,7 @@ export class Aurora {
     u.motes!.value = o.motes ?? 1;
     u.zoom!.value = o.zoom ?? 1;
     setV2(u.par!, o.parallax?.[0] ?? 0, o.parallax?.[1] ?? 0);
-    setV3(u.base!, hexRGB(this.base));
+    setV3(u.base!, srgb(this.base));
     this.pass.render(r, target);
   }
 }

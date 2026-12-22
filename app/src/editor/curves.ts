@@ -9,7 +9,7 @@
 //   点空白处          跳到那个时间
 // 改动 0.4 秒后自动写回 app/src/tracks.json（vite 的 /__tracks），导出照它渲。「复制」把这条轨道的关键帧复制成代码，
 // 可以粘回场景里；「恢复代码」删掉 json 里这一条，回到代码里写的。
-import { allTracks, keysOf, setKeys, isOverridden, tracksJSON, type Keys, type TrackInfo } from '../engine/tracks';
+import { allTracks, keysOf, setKeys, isOverridden, saveTracks, type Keys, type TrackInfo } from '../engine/tracks';
 import { kf, handles, K, type KEase, type KMode, type Key } from '../engine/anim';
 
 export interface EditorHost {
@@ -106,8 +106,7 @@ export function createCurveEditor(host: EditorHost) {
     clearTimeout(saveTimer);
     saveTimer = window.setTimeout(async () => {
       try {
-        const r = await fetch('/__tracks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: tracksJSON() });
-        if (!r.ok) throw new Error(await r.text());
+        await saveTracks();
         setStatus('已保存 ' + new Date().toLocaleTimeString());
       } catch (e) { setStatus('没保存上：' + String(e).slice(0, 60), true); }
     }, 400);
