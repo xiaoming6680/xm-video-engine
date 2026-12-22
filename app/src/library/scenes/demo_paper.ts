@@ -9,9 +9,10 @@ import { W, H, SCALE } from '../../engine/gl';
 import { F, font } from '../../engine/type';
 import { clamp, lerp, hash, fbm2, ease, TAU } from '../../engine/util';
 import { drawLifted, type ShadowOpts, type Pose } from '../kit/tactile';
+import { sparkle } from '../kit/textfx';
 import {
   CollageStage, pastePose, stepsSince, rostrum, sprite, drawSprite, scissorSprite, splitSprite, halftoneMono, scissorPoints,
-  circlePts, rectPts, polyPath, tearShape, tearSprite, drawTorn, sheetPattern, tapeSprite, flecks, brad, boil, halftone, sparkle,
+  circlePts, rectPts, polyPath, tearShape, tearSprite, drawTorn, sheetPattern, tapeSprite, flecks, brad, boil, halftone,
   type Sprite, type Pt, type PasteOpts, type Paste,
 } from '../engine/paper';
 
@@ -261,7 +262,7 @@ export default class DemoPaper extends Scene {
         halftone(c, polyPath(wedge.outline), 'rgba(8,10,20,.75)', 6.5, Math.PI / 4, (_x, y) => clamp(0.95 - y / WH) * 0.9, [0, 0, WW, WH]);
         for (let i = 0; i < 110; i++) {
           const x = hash(i, 5) * WW, y = hash(i, 6) * WH * 0.85, s = hash(i, 7);
-          if (s > 0.86) sparkle(c, x, y, 7 + s * 9, CREAM, 0.18);
+          if (s > 0.86) sparkle(c, x, y, 7 + s * 9, { fill: CREAM, waist: 0.18, straight: true, glow: null });
           else { c.fillStyle = `rgba(239,231,214,${0.5 + s * 0.5})`; c.beginPath(); c.arc(x, y, 0.8 + s * 1.6, 0, TAU); c.fill(); }
         }
       }, '#e9e2d2');

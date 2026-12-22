@@ -24,7 +24,10 @@
 //   hitT        重击帧关快门：在 hits 里任一时刻所在的那一帧，返回这一帧的单一时刻（shutterT(t, 0)）
 import { F, font } from '../../engine/type';
 import { fade } from '../../engine/color';
-import { frameIdx, clamp, ease, lerp, smoothstep, hash, shutterT } from '../../engine/util';
+import { decode } from '../../engine/decode';
+import { frameIdx, clamp, ease, lerp, smoothstep, shutterT } from '../../engine/util';
+
+export { SCRAMBLE, decode, rollDigits, type DecodeOpts } from '../../engine/decode';
 
 type Ctx = CanvasRenderingContext2D;
 const MONO = (px: number, wt = 500) => font(F.mono(wt), px);
@@ -241,50 +244,6 @@ export function flick(t: number, t0: number, rate = 30): number {
   const f = Math.floor((c - t0) * rate + 1e-6);
   return f >= FLICK.length ? 1 : FLICK[f]!;
 }
-
-/** Glyphs a scrambled label cycles through (no I / O / Q: they read as digits). */
-export const SCRAMBLE = 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789#%&/<>';
-
-export interface DecodeOpts {
-  /** Seconds until every character has resolved (5 frames at 30 fps). */
-  dur?: number;
-  /** New random glyphs a second (30; pick a rate that divides 60). */
-  rate?: number;
-  /** Glyphs the unresolved characters show. */
-  glyphs?: string;
-  /** 0 = characters resolve in random order, 1 = strictly left to right. */
-  order?: number;
-  /** Characters that never scramble (whitespace never does). */
-  keep?: RegExp;
-  /** Seed: give each label its own, or labels decoding together scramble alike. */
-  id?: number;
-}
-
-/**
- * A label decoding from t0: '' before, random glyphs that resolve character by character over `dur` (each stays once
- * it has resolved), then the text. Length never changes (mono type does not jitter). Crisp: one state per frame.
- */
-export function decode(t: number, t0: number, text: string, o: DecodeOpts = {}): string {
-  const c = shutterT(t, 0);
-  if (c < t0) return '';
-  const dur = o.dur ?? 1 / 6;
-  if (c - t0 >= dur) return text;
-  const chars = [...text], n = chars.length, id = o.id ?? 0, gl = [...(o.glyphs ?? SCRAMBLE)], ord = clamp(o.order ?? 0.3);
-  const step = Math.floor((c - t0) * (o.rate ?? 30) + 1e-6), p = (c - t0) / dur;
-  let out = '';
-  for (let i = 0; i < n; i++) {
-    const ch = chars[i]!;
-    if (/\s/.test(ch) || o.keep?.test(ch)) { out += ch; continue; }
-    // when this character resolves (0..0.9 of dur): part random, part its place in the line
-    const at = 0.9 * lerp(hash(id, i, 17), n > 1 ? i / (n - 1) : 0, ord);
-    out += p >= at ? ch : gl[Math.floor(hash(id, i, step, 9) * gl.length)]!;
-  }
-  return out;
-}
-
-/** Digits of a reading rolling in (decode on the digits only: signs, points, units stay put). */
-export const rollDigits = (t: number, t0: number, text: string, id = 0, dur = 0.2) =>
-  decode(t, t0, text, { id, dur, glyphs: '0123456789', keep: /[^0-9]/ });
 
 export interface GlowOpts {
   color?: string;

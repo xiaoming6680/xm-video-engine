@@ -1,6 +1,6 @@
 // Lyric typography and small scene helpers: English word by word with the
 // voice, Chinese revealed character by character in step with it (Line.zh), a standard bottom line, a post look,
-// hit pumps, tear drops, sparkles, key cycling.
+// hit pumps, tear drops, key cycling (the sparkle star is textfx.ts sparkle).
 import { VIDEO_START } from '../../config';
 import { W, H } from '../../engine/gl';
 import type { Line, Lyrics } from '../../engine/lyrics';
@@ -233,21 +233,6 @@ export function pump(audio: { hit: (k: string, t: number, hl?: number) => number
 export function rotAbout(x: number, y: number, r: number, cx = W / 2, cy = H / 2): [number, number] {
   const c = Math.cos(r), s = Math.sin(r), dx = x - cx, dy = y - cy;
   return [cx + c * dx - s * dy, cy + s * dx + c * dy];
-}
-
-/** A thin four-point anime sparkle. */
-export function sparkle(c: CanvasRenderingContext2D, x: number, y: number, r: number, a: number) {
-  c.save();
-  c.globalAlpha = a;
-  c.translate(x, y);
-  c.fillStyle = '#ffffff';
-  c.shadowColor = 'rgba(255,230,210,0.9)';
-  c.shadowBlur = r * 0.5;
-  c.beginPath();
-  const w = r * 0.09;
-  c.moveTo(0, -r); c.quadraticCurveTo(w, -w, r, 0); c.quadraticCurveTo(w, w, 0, r); c.quadraticCurveTo(-w, w, -r, 0); c.quadraticCurveTo(-w, -w, 0, -r);
-  c.fill();
-  c.restore();
 }
 
 /** Deterministic per-index random in [0, 1). */

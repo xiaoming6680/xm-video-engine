@@ -238,13 +238,6 @@ export function footShadow(c: CanvasRenderingContext2D, x: number, y: number, w:
   c.fillStyle = `rgba(30,20,10,${a})`; c.beginPath(); c.ellipse(x, y, w, w * 0.14, 0, 0, Math.PI * 2); c.fill();
 }
 
-/** A 4-point sparkle star (the wish / the stars). */
-export function sparkle(c: CanvasRenderingContext2D, x: number, y: number, r: number, col: string, thin = 0.16) {
-  c.fillStyle = col; c.beginPath();
-  for (let i = 0; i < 8; i++) { const rr = i % 2 ? r * thin : r, a = (i / 8) * Math.PI * 2 - Math.PI / 2; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-  c.closePath(); c.fill();
-}
-
 // ================================================================== 拼贴（2D、按拍步进）
 // 定格拼贴：桌上一张纸，剪下来的纸片一张张被手拍上去。参考 mg-styles-15 demos/06-collage（MIT，Vincentwei1021）
 // 的 index.html 和 work/prep.py 重写。要点和数字都取自那支片：

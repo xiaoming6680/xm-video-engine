@@ -51,11 +51,14 @@ export const ease = {
 export const prog = (x: number, a: number, b: number, fn: (t: number) => number = ease.linear) =>
   fn(clamp((x - a) / (b - a)));
 
-/** Damped spring response to a step at time 0 (value goes 0 -> 1 with overshoot). */
+/**
+ * Damped spring response to a step at time 0 (value goes 0 -> 1 with overshoot): starts at full speed, like something
+ * already moving when it is let go. From rest (no kink at the start): anim.ts springRest.
+ */
 export const springStep = (t: number, freq = 4, damping = 0.35) => {
   if (t <= 0) return 0;
   const w = TAU * freq;
-  return 1 - Math.exp(-damping * w * t) * Math.cos(w * Math.sqrt(1 - damping * damping) * t);
+  return 1 - Math.exp(-damping * w * t) * Math.cos(w * Math.sqrt(Math.max(0, 1 - damping * damping)) * t);
 };
 
 /** Exponential decay pulse after an event at time `t0` (1 at t0, fades with half-life `hl`). */

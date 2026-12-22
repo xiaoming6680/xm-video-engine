@@ -29,7 +29,7 @@
 //   lead / holdClock      镜头领先：看目标“将要到”的位置（高斯加权），停顿前镜头时钟先减到 0、停顿后追上
 //   monotone              单调样条：[时间, 进度] 关键点连成不过冲的曲线，同一个值重复两次 = 停顿
 import { css, linear } from './color';
-import { clamp, hash, lerp, TAU, type V2 } from './util';
+import { clamp, hash, lerp, springStep, TAU, type V2 } from './util';
 
 /** AE 式的时间缓动手柄：影响 0–1（AE 的 influence ÷ 100），速度是单位 / 秒。没写的一侧 = 影响 1/3、速度 0（AE 的缓动）。 */
 export interface KEase { in?: number; out?: number; speedIn?: number; speedOut?: number }
@@ -254,10 +254,7 @@ export const E = {
  * Before t0 it holds `from`.
  */
 export function spring(t: number, t0: number, from: number, to: number, freq = 3, damping = 0.4): number {
-  if (t <= t0) return from;
-  const x = t - t0, w = TAU * freq;
-  const env = Math.exp(-damping * w * x) * Math.cos(w * Math.sqrt(Math.max(0, 1 - damping * damping)) * x);
-  return to + (from - to) * env;
+  return lerp(from, to, springStep(t - t0, freq, damping));
 }
 
 /**

@@ -24,6 +24,7 @@
 //   sparkle      四角星闪光
 // 字体传 CSS 字体串（type.ts font(F.sans(900), px)）；花字传引擎字体名 + 字号（每个字可以有自己的字号）。
 // 除了显式传进来的 t，没有任何时间状态（确定性）。
+import { springRest } from '../../engine/anim';
 import { mulberry32, polylineLengths, pointAtLength, clamp, lerp, ease, mod, stepT, TAU, type V2 } from '../../engine/util';
 import { scaleContext2D, SCALE } from '../../engine/gl';
 import { font as cssFont } from '../../engine/type';
@@ -422,14 +423,10 @@ export function hanazi(c: Ctx, chars: readonly HanaziChar[], st: HanaziStyle) {
 // 字的动作：弹出、停住后的晃、按拍跳、砸入、弹走。全是 t 的纯函数；返回值直接喂给 HanaziChar（s / dy / rot）。
 
 /**
- * Damped spring step 0 → 1 from rest (ζ < 1, ω rad/s), the velocity-matched form: no kink at t = 0.
+ * anim.ts springRest in the reference's units (ζ < 1, ω rad/s): a spring step 0 → 1 from rest, no kink at t = 0.
  * ζ 0.517, ω 22 peaks at 1.15 after 0.167 s (frame 5 at 30 fps) and is within 1 % by frame 8.
  */
-export function damped(t: number, zeta = 0.517, omega = 22): number {
-  if (t <= 0) return 0;
-  const z = Math.min(zeta, 0.999), wd = omega * Math.sqrt(1 - z * z);
-  return 1 - Math.exp(-z * omega * t) * (Math.cos(wd * t) + (z * omega / wd) * Math.sin(wd * t));
-}
+export const damped = (t: number, zeta = 0.517, omega = 22) => springRest(t, omega / TAU, Math.min(zeta, 0.999));
 
 export interface IdleOpts {
   /** Wiggle amplitude (rad, 1.8° default), bob (px), breathing scale (fraction) and their rate (Hz; breathing at twice it). */
@@ -629,14 +626,31 @@ export function focusLines(c: Ctx, t: number, cx: number, cy: number, o: FocusOp
   c.restore();
 }
 
-/** A four-point sparkle (✦) of radius r at (x, y), turned by rot; `glow` adds a soft halo in that colour (null = none). */
-export function sparkle(c: Ctx, x: number, y: number, r: number, o: { rot?: number; fill?: string; stroke?: string; strokeW?: number; glow?: string | null } = {}) {
+export interface SparkleOpts {
+  rot?: number;
+  fill?: string;
+  stroke?: string;
+  strokeW?: number;
+  /** A soft halo in this colour (null = none). */
+  glow?: string | null;
+  /** How thin the waist is, a fraction of r (0.16; 0.09 = a thin anime glint). */
+  waist?: number;
+  /** Straight cut edges (paper, scissors) instead of edges bowed toward the centre. */
+  straight?: boolean;
+}
+
+/** A four-point sparkle (✦) of radius r at (x, y). The one star of the library: papers cut it straight, titles make it glow. */
+export function sparkle(c: Ctx, x: number, y: number, r: number, o: SparkleOpts = {}) {
   if (r <= 0) return;
-  const k = r * 0.16;
+  const k = r * (o.waist ?? 0.16), tips: [number, number][] = [[0, -r], [r, 0], [0, r], [-r, 0]];
   c.save();
   c.translate(x, y); c.rotate(o.rot ?? 0);
   c.beginPath();
-  c.moveTo(0, -r); c.quadraticCurveTo(k, -k, r, 0); c.quadraticCurveTo(k, k, 0, r); c.quadraticCurveTo(-k, k, -r, 0); c.quadraticCurveTo(-k, -k, 0, -r);
+  c.moveTo(0, -r);
+  tips.forEach(([ax, ay], i) => {
+    const [bx, by] = tips[(i + 1) % 4]!, sx = Math.sign(ax + bx), sy = Math.sign(ay + by);
+    if (o.straight) { c.lineTo(sx * k * Math.SQRT1_2, sy * k * Math.SQRT1_2); c.lineTo(bx, by); } else c.quadraticCurveTo(sx * k, sy * k, bx, by);
+  });
   c.closePath();
   if (o.glow !== null) { c.shadowColor = o.glow ?? '#FFE14D'; c.shadowBlur = Math.max(6, r * 0.5); }
   c.fillStyle = o.fill ?? '#FFFFFF'; c.fill();
