@@ -164,7 +164,8 @@ export class FSPass {
 //              GL 固定管线（和以前完全一样）：normal、add（相加）、screen（滤色）、multiply（正片叠底，纹理应是白底图、premult 默认关）、
 //              max（逐通道取大）、replace（直接写入 颜色 × 不透明度 × 遮罩，不混合）。
 //              读底色（先把目标拷进一张临时渲染目标，再用着色器按 AE / Photoshop 公式算完写回）：overlay 叠加、softLight 柔光、
-//              hardLight 强光、colorDodge 颜色减淡、colorBurn 颜色加深、darken 变暗、lighten 变亮、difference 差值、exclusion 排除。
+//              hardLight 强光、colorDodge 颜色减淡、colorBurn 颜色加深、darken 变暗、lighten 变亮、difference 差值、exclusion 排除；
+//              mix（换掉：按 不透明度 × 遮罩 从底下过渡到这张图，连 alpha 一起；normal 是叠上去，图里透明的地方底下还在。调整层用它）。
 //              线性 HDR 下怎么算见下面 READ_FRAG 前的说明。目标不能是画布本身（null），要是渲染目标。
 //   opacity    不透明度 0–1。tint：颜色乘数（线性）。
 //   premult    true（默认，multiply 除外）= 纹理是直通 alpha（Layer2D），着色器里预乘；渲染目标的纹理已经预乘，传 false。
@@ -191,10 +192,10 @@ export class FSPass {
 /** GL fixed-function blend modes: no read-back, unchanged since pdoom. */
 export type FixedBlendMode = 'normal' | 'add' | 'screen' | 'multiply' | 'max' | 'replace';
 /** Modes that read the target (a copy of it) and blend in a shader with the AE / Photoshop formulas. */
-export type ReadBlendMode = 'overlay' | 'softLight' | 'hardLight' | 'colorDodge' | 'colorBurn' | 'darken' | 'lighten' | 'difference' | 'exclusion';
+export type ReadBlendMode = 'overlay' | 'softLight' | 'hardLight' | 'colorDodge' | 'colorBurn' | 'darken' | 'lighten' | 'difference' | 'exclusion' | 'mix';
 export type BlendMode = FixedBlendMode | ReadBlendMode;
 /** The read-back modes, in the order of the shader's `mode` uniform. */
-export const READ_BLEND_MODES: readonly ReadBlendMode[] = ['overlay', 'softLight', 'hardLight', 'colorDodge', 'colorBurn', 'darken', 'lighten', 'difference', 'exclusion'];
+export const READ_BLEND_MODES: readonly ReadBlendMode[] = ['overlay', 'softLight', 'hardLight', 'colorDodge', 'colorBurn', 'darken', 'lighten', 'difference', 'exclusion', 'mix'];
 export type MatteMode = 'alpha' | 'alphaInv' | 'luma' | 'lumaInv';
 const MATTE_MODES: readonly MatteMode[] = ['alpha', 'alphaInv', 'luma', 'lumaInv'];
 
@@ -456,10 +457,11 @@ const READ_FRAG = /* glsl */ `${EXT_HEAD}
     vec4 c; float k;
     if (!layerSample(c, k)) discard;
     if (useLight) c = applyLight(c);
+    vec4 bt = texelFetch(dst, ivec2(gl_FragCoord.xy), 0);
+    if (mode == 9) { fragColor = mix(bt, vec4(c.rgb * tint * (premult ? c.a : 1.0), c.a), k); return; }      // mix
     float a = clamp(c.a, 0.0, 1.0) * k;
     if (a <= 0.0) discard;
     vec3 cs = (premult ? c.rgb : c.rgb / max(c.a, 1e-4)) * tint;
-    vec4 bt = texelFetch(dst, ivec2(gl_FragCoord.xy), 0);
     float ab = clamp(bt.a, 0.0, 1.0);
     vec3 cb = ab > 0.0 ? bt.rgb / ab : vec3(0.0);
     // SDR part in display space, HDR headroom in linear
