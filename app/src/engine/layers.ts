@@ -23,7 +23,7 @@
 //                        摄像机一动里面的层也有视差；里面的 2D 图层贴在这层的平面上，里面的摄像机和底色不用。这层的不透明度乘到里面每层，
 //                        入出点、start / time / fps 照常管里面的时间；可以一层套一层地折。这层带 effects / masks / matte / extrude 时
 //                        和 AE 一样只能拍平（照普通嵌套画，控制台提示一次）；里面的 three 层、调整层折叠时跳过
-//     footage            序列帧或视频素材（engine/plate.ts 的 Plate / loadFootage）：按来源时间取帧（start、time 照常管），
+//     footage            序列帧或视频素材（engine/plate.ts 的 Plate / loadFootage；分灯光组的镜头 PlateSet.lit）：按来源时间取帧（start、time 照常管），
 //                        尺寸 = 帧的像素（1920 的素材在 1920 的合成里正好铺满）；场景的 prepare 要转给 comp.prepare(t, t0, t1)
 //     three              three.js 场景：{ scene, update?(t, cam), render?(r, out, cam, t), near?, far?, occlude? }。铺满整幅，
 //                        用合成的摄像机渲（Comp 的 space 换算成米，engine/space.ts），所以和 3D 图层在同一个空间里。
@@ -90,7 +90,7 @@ import { Fx, effectPad, linear, shiftEffect, type Edge, type Effect, type Effect
 import { Path } from './shape';
 import { shutterT } from './util';
 import { Space, cameraPose, defaultZoom, projectComp, type Camera, type SpaceOpts } from './space';
-import type { Plate } from './plate';
+import type { Footage } from './plate';
 
 export type { Camera } from './space';
 
@@ -116,7 +116,7 @@ export interface Layer {
   premultiplied?: boolean;
   solid?: string;
   comp?: Comp;
-  footage?: Plate;
+  footage?: Footage;
   /** With `comp` and threeD: draw the nested comp's layers straight into this comp's space (AE's Collapse Transformations). */
   collapse?: boolean;
   three?: ThreeSource;
@@ -925,13 +925,13 @@ export class Comp {
 
   /** The texture of a texture / footage layer: footage by source time, a texture by the layer's comp time. */
   private sourceTexture(l: Layer, tf: number, st: number): THREE.Texture | null {
-    return l.footage ? l.footage.texture(st) : ev(l.texture, tf, null);
+    return l.footage ? l.footage.texture(st, tf) : ev(l.texture, tf, null);
   }
 
   /** Whether the source texture holds straight (not premultiplied) alpha: what Compositor.draw's premult means. */
   private straight(l: Layer, tex: THREE.Texture) {
     if (l.premultiplied !== undefined) return !l.premultiplied;
-    if (l.footage) return !(l.footage.o.premultiplied ?? (tex as THREE.DataTexture).isDataTexture === true);
+    if (l.footage) return !l.footage.premultiplied(tex);
     return !tex.isRenderTargetTexture;
   }
 

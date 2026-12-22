@@ -98,6 +98,7 @@
 | 序列帧加音频成片，帧数精确；可接片头卡片 | `tools/frames_to_video.py` |
 | 抖音版 | `tools/douyin_mux.py` |
 | 封面：从静帧裁横竖两张、排标题 | `tools/cover_title.py`，或按这支片自己设计 |
+| 几个渲染共用一张显卡：排队，一次只跑一个 | `tools/gpu_lock.py run --who 说明 -- 命令…`；`tools/blender/render.py` 渲整段时自己排（约定见[三维镜头](三维镜头.md)） |
 
 ### 检查
 
@@ -115,8 +116,10 @@
 | 手绘、像素、拼贴、逐张换画 | Canvas 2D 小画布、低帧率步进 | `engine/swap.ts`、图层的 `fps`；效果库的 tegaki、paper |
 | 发光、水面、折射、颗粒、程序化背景、光线步进 | GLSL / WebGPU 着色器 | `FSPass`（`engine/gl.ts`）、`engine/effects.ts`、200 个 WebGPU 着色器 |
 | 轻量 3D、摄像机运动、3D 字、导入模型 | three.js | `engine/world.ts`、`engine/space.ts`、`engine/model.ts` |
-| 重 3D、真实材质、光追、角色 | Blender 出序列帧 | `tools/blender/`（[说明](../tools/blender/README.md)），序列帧进 app 用 `engine/plate.ts` |
-| 贴图、背景、角色图 | 生图 | `tools/codex_gen.py`；抠图、拆层 `tools/assets/` |
+| 重 3D、真实材质、光追、角色；镜头会动的后景和前景 | Blender 出序列帧 | [三维镜头](三维镜头.md)、`tools/blender/`（[说明](../tools/blender/README.md)），序列帧进 app 用 `engine/plate.ts` |
+| 灯跟着音乐亮灭、换颜色，不重渲 | Blender 分灯光组渲，合成时每组随时间给亮度和颜色 | 镜头表的 `groups` + `engine/plate.ts` 的 `PlateSet`，示例 `?relight` |
+| 照着参考画面定三维机位 | 拿形状已知的东西当标尺，最小二乘反解 | `tools/blender/camfit.py`（[怎么用](三维镜头.md)） |
+| 贴图、角色图、远处的景 | 生图。镜头会动时后景用三维渲染，不拿一张图铺满 | `tools/codex_gen.py`；抠图、拆层 `tools/assets/` |
 | 实拍、视频素材 | 抽帧当图层 | `tools/footage.py` + 图层的 `footage` |
 | 跟踪、稳定、抠主体、变速补帧 | OpenCV 光流 / 单应、SAM 2.1 | `tools/track.py`（点、平面、稳定）+ `engine/track.ts`、`tools/roto.py`、`tools/retime.py`（有 CUDA 用 `tools/retime_gpu.py`，快一个数量级、遮挡处不出黑斑）；绿幕用效果 `chromaKey` |
 | 3D 东西放进实拍画面（反求摄像机） | 运动恢复结构 + 光束法平差 | `tools/camtrack.py` → `engine/track.ts` 的 `camera(t)`、`points`、`groundY`，示例 `?camtrack` |

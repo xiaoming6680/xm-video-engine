@@ -14,7 +14,7 @@ import { Layer2D, W, H } from '../../engine/gl';
 import { F, font } from '../../engine/type';
 import { frameIdx, shutterT } from '../../engine/util';
 import { renderInto } from '../../engine/world';
-import { PlateScene, type PlateOptions } from '../kit/plate';
+import { PlateScene, type PlateOptions, type ShotManifest } from '../kit/plate';
 
 const MODE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('plate') : null;
 const EXR = MODE === 'exr';
@@ -27,9 +27,6 @@ const R_BALL = 0.5;
 /** shots_example.py's sizes (metres, Blender scene): the chrome full stop, the bed balls, the bed's top. */
 const B_DOT = 0.27, B_BALL = 0.105, B_BED = 0.21;
 const WORD = 'DROP';
-
-/** frames.json written by render.py: which frames of the shot are on disk. */
-interface Manifest { fps: number; formats: Record<string, { first: number; last: number; count: number; missing: number[] }> }
 
 const cyan = (k = 1) => new THREE.Color(0.3 * k, 1.5 * k, 2.2 * k);
 
@@ -66,7 +63,7 @@ export default class DemoPlate extends PlateScene {
       try {
         const r = await fetch(`${BDIR}/frames.json`);
         if (!r.ok || /text\/html/.test(r.headers.get('content-type') ?? '')) throw new Error(`${BDIR}/frames.json not found`);
-        const m = (await r.json()) as Manifest;
+        const m = (await r.json()) as ShotManifest;
         const ext = m.formats.exr ? 'exr' : 'png', f = m.formats[ext];
         if (!f) throw new Error(`${BDIR}/frames.json lists no frames`);
         this.seq = { ext, first: f.first, last: f.last, count: f.count };

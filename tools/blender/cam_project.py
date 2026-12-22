@@ -1,22 +1,22 @@
 """按 Blender 渲染的相机（render.py 写的 cam.json）把 3D 点投到画面上：每帧的屏幕位置和视半径。
 
 为什么要它：序列帧里发光的东西（核心、灯、太阳）经过引擎的调色、高光压缩常被压暗，光晕也被裁掉；按相机把它投到画面上，
-引擎就能在合成里给它补光晕、补芯、对齐字和图形（If The Sun Burns Out 的奖杯核心：gen/core_screen.json，绿圈核对过）。
+引擎就能在合成里给它补光晕、补芯、对齐字和图形。
 普通 Python 就能跑（不要 Blender），只读 cam.json。
 
   # 固定的世界点（Blender 坐标，米）；--radius 给了就算视半径（球在画面上的半径，像素）
-  python tools/blender/cam_project.py --shot trophy --point core=0,0,1.32 --radius core=0.09 -o app/public/gen/screen_points.json
+  python tools/blender/cam_project.py --shot lamp --point core=0,0,1.32 --radius core=0.09 -o app/public/gen/screen_points.json
   # 镜头 at() 返回的 'points'（会动的物体，render.py 每帧写进 cam.json）：不给 --point 就全部投
-  python tools/blender/cam_project.py --shot trophy --radius 0.09
+  python tools/blender/cam_project.py --shot lamp --radius 0.09
   # 核对：在序列帧上画绿圈拼成一张（帧号用镜头的 fps；序列默认 assets/blender/<镜头>/<帧号>.png，预览序列 --seq 另给）
-  python tools/blender/cam_project.py --shot trophy --point core=0,0,1.32 --radius core=0.09 --check out/qa/core_check.jpg --frames 296,310,330
+  python tools/blender/cam_project.py --shot lamp --point core=0,0,1.32 --radius core=0.09 --check out/qa/core_check.jpg --frames 296,310,330
 
 输出 JSON（同一个文件里多个镜头合并，重跑覆盖这个镜头）：
   {"<镜头>": {"<点>": {"<帧号>": [x, y, r]}}}
   x, y 是渲染分辨率（cam.json 的 res，例 1920×1080）里的像素，左上为原点；r 是视半径（像素，没给半径为 0）；点在相机后面的帧不写。
-引擎里按帧取：帧号 = Math.round(t × 镜头 fps)（kit/plate.ts 取帧的同一个规则，序列一拍二时用画面的时间）；
+引擎里按帧取：帧号 = Math.floor(t × 镜头 fps + 1e-6)（engine/plate.ts 取帧的同一个规则，序列一拍二时用画面的时间）；
 序列帧铺满画面（fit 'cover'、宽高比相同）时直接乘 W / res[0]，否则按 plate 的铺法换算。
-cam.json 的格式：render.py write_camjson（四元数 q = [x, y, z, w]，和 kit/plate.ts 读的一样；fov 是竖直视角，度）。
+cam.json 的格式：render.py write_camjson（四元数 q = [x, y, z, w]，和 engine/plate.ts 读的一样；fov 是竖直视角，度）。
 """
 import os
 import argparse

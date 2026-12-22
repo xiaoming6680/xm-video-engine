@@ -29,6 +29,8 @@
 //                       折叠变换的窗（里面有纵深，圆标伸出窗框）；?stage=flat 是旧的整层排序和拍平
 //                       （engine/layers.ts、scenes/demo_stage.ts）
 //   ?plate              预渲染序列帧当场景（kit/plate.ts、scenes/demo_plate.ts）；?plate=blender 读 tools/blender 渲的示例镜头（assets/blender/drop/）
+//   ?relight            合成时调灯：分灯光组渲的 Blender 镜头，每组灯跟着音乐变亮度和颜色，不用重渲（engine/plate.ts 的 PlateSet、scenes/demo_relight.ts；
+//                       序列先用 tools/blender/shots_lights_example.py 渲），&sun= &lamps= &neon= 写死某一组
 //   ?sfx=<组件名>       shaders 库的一个效果（kit/sfx.ts、scenes/demo_sfx.ts），&sfxprops=<JSON> 改 prop
 //   ?sfx=showcase       示例场景被翻页（PagePeel）翻走，露出 3D 镀铬标题（scenes/demo_sfx_title.ts）
 //   ?ref=<名>           参考片逐帧复刻的十段（scenes/ref_<名>.ts，docs/复刻配方.md 第四节），场景从 0 秒开始
@@ -52,7 +54,7 @@ export function demos(E0: E, au: AudioData): TimelineEntry[] | null {
   if (q.has('sky')) return [E('demo-sky', 'demo_sky', 0, au.duration)];
   if (q.has('voxel')) return [E('demo-voxel', 'demo_voxel', 0, au.duration)];
   if (q.has('tactile')) return [E0('demo-tactile', 'demo_tactile', 0, au.duration)]; // 新写的，用中性默认后期
-  for (const k of ['brush', 'mg', 'caption', 'paper', 'liquid', 'glass', 'plate', 'ease', 'textanim', 'shape', 'blend', 'typeset', 'reveal', 'space', 'stage', 'effects', 'particles', 'pathops', 'lights', 'deform', 'camtrack']) if (q.has(k)) return [E0(`demo-${k}`, `demo_${k}`, 0, au.duration)];
+  for (const k of ['brush', 'mg', 'caption', 'paper', 'liquid', 'glass', 'plate', 'relight', 'ease', 'textanim', 'shape', 'blend', 'typeset', 'reveal', 'space', 'stage', 'effects', 'particles', 'pathops', 'lights', 'deform', 'camtrack']) if (q.has(k)) return [E0(`demo-${k}`, `demo_${k}`, 0, au.duration)];
   if (q.has('layers')) {
     // a cut at 5 s (the scene goes on: it is the clip that shows the cut): the 3 frames before it change colour,
     // smear and burn out, the first frame after is inverted, the next one soft
