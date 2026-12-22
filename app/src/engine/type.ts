@@ -33,6 +33,11 @@ DEFS.push({ family: 'PressStart2P', file: 'PressStart2P-Regular.ttf' });
 DEFS.push({ family: 'Lexend', file: 'Lexend-VF.ttf', weight: '100 900' });
 // blackletter (OFL): single swash letters in mixed lettering
 DEFS.push({ family: 'Unifraktur', file: 'UnifrakturMaguntia-Book.ttf' });
+// 混排字用的几款（都是 OFL）：紧凑的中性无衬线、对比强的衬线斜体、窄而黑的哥特体、中文像素字
+DEFS.push({ family: 'InterTight', file: 'InterTight-VF.ttf', weight: '100 900' });
+DEFS.push({ family: 'PlayfairItalic', file: 'PlayfairDisplay-Italic-VF.ttf', weight: '400 900', features: '"lnum" 1' });
+DEFS.push({ family: 'PirataOne', file: 'PirataOne-Regular.ttf' });
+DEFS.push({ family: 'FusionPixel', file: 'FusionPixel10-zh_hans.ttf' });
 // per-project extra fonts (src/config.ts EXTRA_FONTS): commercial system fonts stay in the project, not the base engine
 const OPTIONAL = new Set<string>();
 for (const d of EXTRA_FONTS) { DEFS.push(d); OPTIONAL.add(d.family); }
@@ -59,6 +64,12 @@ export const F = {
     if (italic) return 'PlexItalic-400';
     return `Plex-${nearest([300, 400, 500, 600, 700], weight)}`;
   },
+  /** Inter Tight：紧凑的中性无衬线，字重 100–900 连续可选。混排字的正文 */
+  tight: (weight = 500) => `InterTight@${weight}`,
+  /** Lexend：x 高很大的几何无衬线，字重 100–900 连续可选 */
+  lexend: (weight = 400) => `Lexend@${weight}`,
+  /** Playfair Display 斜体：粗细对比强的衬线斜体，字重 400–900。混排时插一两个字母 */
+  swash: (weight = 400) => `PlayfairItalic@${weight}`,
 };
 
 function nearest(list: number[], v: number) {
@@ -68,11 +79,23 @@ function nearest(list: number[], v: number) {
 }
 
 /**
+ * 字体名后面可以跟 @字重，给可变字体选粗细：'Lexend@300' → ['Lexend', 300]，'InterTight@650'。不写 @ 就是默认字重。
+ * 所有收字体名的函数（font、layout、measure、textPath2D、hasGlyph、textanim 的 family / fonts）都认这个写法。
+ */
+export function splitFace(face: string): [family: string, weight: number | null] {
+  const m = /^(.+)@(\d{1,4})$/.exec(face);
+  return m ? [m[1]!, +m[2]!] : [face, null];
+}
+
+/**
  * CSS font string for Canvas2D. In the Chinese version the family is followed by its Chinese stand-in
  * (lang.ts cjkFor), so Chinese text set in any of the video's families falls back glyph by glyph.
+ * `face`: a family name, with '@weight' for a variable font (see splitFace).
  */
-export const font = (family: string, sizePx: number) =>
-  !family.startsWith('Noto') ? `${sizePx}px "${family}", "${cjkFor(family)}"` : `${sizePx}px "${family}"`;
+export function font(face: string, sizePx: number): string {
+  const [family, weight] = splitFace(face), head = weight === null ? `${sizePx}px` : `${weight} ${sizePx}px`;
+  return family.startsWith('Noto') ? `${head} "${family}"` : `${head} "${family}", "${cjkFor(face)}"`;
+}
 
 const otCache = new Map<string, opentype.Font>();
 const bufCache = new Map<string, ArrayBuffer>();
@@ -89,8 +112,12 @@ async function register(d: FontDef) {
 }
 
 let cjkLoad: Promise<void> | null = null;
-/** Register the Chinese faces (lang.ts CJK_FAMILIES), once. The Chinese version loads them with the rest. */
-export const loadCjkFonts = () => (cjkLoad ??= Promise.all(CJK_FAMILIES.map((f) => register({ family: f, file: `${f}.ttf` }))).then(() => {}));
+/**
+ * Register the Chinese faces (lang.ts CJK_FAMILIES), once. The Chinese version loads them with the rest.
+ * Each is one static weight declared for every weight: behind a '@650' Latin face the browser would otherwise fake a
+ * bold on top of the face cjkFor already picked at that weight.
+ */
+export const loadCjkFonts = () => (cjkLoad ??= Promise.all(CJK_FAMILIES.map((f) => register({ family: f, file: `${f}.ttf`, weight: '1 1000' }))).then(() => {}));
 
 export async function loadFonts(): Promise<void> {
   // an optional font that is missing only warns: one absent file must not stop the app from booting
@@ -102,16 +129,21 @@ export async function loadFonts(): Promise<void> {
 }
 
 /** Does a family the engine registered have a glyph for ch? null: not one of ours (the browser uses a system font). */
-export function hasGlyph(family: string, ch: string): boolean | null {
+export function hasGlyph(face: string, ch: string): boolean | null {
+  const family = splitFace(face)[0];
   if (!bufCache.has(family)) return null;
   return ot(family).charToGlyphIndex(ch) > 0;
 }
 
+/** 用这个字体写 ch 时，画出来的是引擎的字形吗：字体自己有，或它的中文替身有。不是引擎登记的字体查不了，算有。 */
+export const canDraw = (face: string, ch: string): boolean => hasGlyph(face, ch) !== false || hasGlyph(cjkFor(face), ch) === true;
+
 /** Set by the glyph check (glyphcheck.ts): called for every outline glyph the family and its stand-in both lack. */
 export const outlineMiss: { hook: ((ch: string, family: string) => void) | null } = { hook: null };
 
-/** opentype.js Font for outline work (lazy-parsed). */
-export function ot(family: string): opentype.Font {
+/** opentype.js Font for outline work (lazy-parsed). Takes 'Family@weight' too: the font is the same, the weight is picked per glyph (glyphCommands). */
+export function ot(face: string): opentype.Font {
+  const family = splitFace(face)[0];
   let f = otCache.get(family);
   if (!f) {
     const buf = bufCache.get(family);
@@ -217,20 +249,31 @@ export function fitSize(text: string, family: string, maxWidth: number, max = 40
 }
 
 /**
+ * One glyph's outline as opentype commands, its origin at (x, baselineY), at the weight Canvas2D draws ('@weight', or 400
+ * for a variable font without one). A glyph the family lacks (Chinese) is its Chinese stand-in's, as Canvas2D draws it.
+ * null: the family is not one of ours.
+ */
+export function glyphCommands(face: string, ch: string, size: number, x = 0, y = 0): opentype.PathCommand[] | null {
+  const [family, weight] = splitFace(face);
+  if (!bufCache.has(family)) return null;
+  let f = ot(family), glyph = f.charToGlyph(ch);
+  if (glyph.index === 0 && bufCache.has(cjkFor(face))) { f = ot(cjkFor(face)); glyph = f.charToGlyph(ch); }
+  if (glyph.index === 0 && outlineMiss.hook && ch.trim()) outlineMiss.hook(ch, face);
+  const variable = !!(f.tables as Record<string, unknown>).fvar;
+  return glyph.getPath(x, y, size, variable ? { variation: { wght: weight ?? 400 } } as opentype.RenderOptions : undefined, f).commands;
+}
+
+/**
  * Outline of text as opentype commands at (x, baselineY). Glyphs are placed one by one at the
  * Canvas2D-measured positions (so outlines line up with fillText) — this also sidesteps
  * opentype.js's unsupported GSUB lookups (e.g. Archivo's ccmp) that crash font.getPath().
  */
 export function textPathCommands(text: string, family: string, size: number, x = 0, y = 0, tracking = 0) {
-  const f = ot(family);
-  const lay = layout(text, family, size, tracking);
   const cmds: opentype.PathCommand[] = [];
-  for (const g of lay.glyphs) {
-    let glyph = f.charToGlyph(g.ch);
-    // a glyph the family lacks (Chinese): the outline of its Chinese stand-in, as Canvas2D draws it
-    if (glyph.index === 0 && bufCache.has(cjkFor(family))) glyph = ot(cjkFor(family)).charToGlyph(g.ch);
-    if (glyph.index === 0 && outlineMiss.hook && g.ch.trim()) outlineMiss.hook(g.ch, family);
-    cmds.push(...glyph.getPath(x + g.x, y, size).commands);
+  for (const g of layout(text, family, size, tracking).glyphs) {
+    const cs = glyphCommands(family, g.ch, size, x + g.x, y);
+    if (!cs) throw new Error(`font not loaded: ${family}`);
+    cmds.push(...cs);
   }
   return cmds;
 }
