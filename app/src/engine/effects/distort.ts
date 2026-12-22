@@ -41,15 +41,16 @@ const glsl = {
       vec2 o = r > 1e-3 ? d / r * amt * pow(r / rd, pw) : vec2(0.0);
       vec4 a = sampLP(p - o), g = samp(vUv), b = sampLP(p + o);
       fragColor = vec4(a.r, g.g, b.b, max(max(a.a, g.a), b.a)); }`,
-  // 粗细两档按行横移；band 是一条竖着走的平滑噪声，只有它高的那几段在撕
-  tear: `uniform float amount, density, band, seed, rgb; uniform vec2 fine, coarse;
-    float row(float y, float h, float k) { return hash13(vec3(floor(y / max(h, 0.5)), seed, k)) - 0.5; }
+  // 细条、大条两档横移，细条里只取中间那一行；band 是一条竖着走的平滑噪声，只有它高的那几段在撕
+  tear: `uniform float amount, density, band, seed, rgb; uniform vec2 fine, coarse; uniform bool squash;
+    float pick(float y, float h, float k) { return hash13(vec3(floor(y / h), seed, k)) - 0.5; }
     float along(float y) { float i = floor(y), f = fract(y); return mix(hash13(vec3(i, seed, 7.0)), hash13(vec3(i + 1.0, seed, 7.0)), f * f * (3.0 - 2.0 * f)); }
-    void main() { float y = fragLP().y, f = row(y, fine.x, 1.0) * 2.0, w = row(y, coarse.x, 2.0);
-      float k = amount * (band > 0.0 ? smoothstep(0.3, 0.75, along(y / band)) : 1.0);
-      float dx = k * (f * fine.y + sign(w) * step(0.5 - density * 0.5, abs(w)) * coarse.y);
-      vec2 uv = vUv + duv(vec2(dx, 0.0)), o = duv(vec2(rgb * k, 0.0));
-      vec4 r = samp(uv + o), g = samp(uv), b = samp(uv - o);
+    void main() { vec2 p = fragLP(); float f = pick(p.y, fine.x, 1.0) * 2.0, w = pick(p.y, coarse.x, 2.0);
+      float k = amount * (band > 0.0 ? smoothstep(0.3, 0.65, along(p.y / band)) : 1.0);
+      if (squash && k > 0.1) p.y = (floor(p.y / fine.x) + 0.5) * fine.x;
+      p.x += k * (f * fine.y + sign(w) * step(0.5 - density * 0.5, abs(w)) * coarse.y);
+      vec2 o = vec2(rgb * k, 0.0);
+      vec4 r = sampLP(p + o), g = sampLP(p), b = sampLP(p - o);
       fragColor = vec4(r.r, g.g, b.b, max(max(r.a, g.a), b.a)); }`,
   bulge: `uniform vec2 c, rad; uniform float amt;
     void main() { vec2 p = fragLP(); float r = length((p - c) / rad);
@@ -100,6 +101,8 @@ const glsl = {
 };
 
 const CHAN: Record<Chan, number> = { r: 0, g: 1, b: 2, a: 3, luma: 4 };
+/** 撕裂的一档 [条高, 横移]：条高至少 1 px。 */
+const atLeast1 = (v: V2): V2 => [Math.max(1, v[0]), v[1]];
 
 /** Mesh-warp grid (rows top-down of [dx, dy] per vertex) → a smooth offset field (Catmull-Rom), half float RG, rows top-down. */
 function meshField(grid: readonly (readonly V2[])[]): { data: Uint16Array; nx: number; ny: number } {
@@ -142,7 +145,8 @@ export const distort: Family<'offset' | 'transform' | 'tile' | 'displace' | 'wav
       fx.draw('radialSplit', c, src, dst, { c: fx.mid(c, e.center), amt: e.amount, pw: Math.max(0, e.power ?? 1), rd: Math.max(1, Math.hypot(R[2], R[3]) / 2) });
     },
     tear: (fx, e, c, src, dst) => fx.draw('tear', c, src, dst, {
-      amount: e.amount ?? 1, fine: e.fine ?? [5, 7], coarse: e.coarse ?? [42, 124], density: clamp01(e.density ?? 0.44), band: Math.max(0, e.band ?? 95), seed: e.seed ?? 0, rgb: e.rgb ?? 0,
+      amount: e.amount ?? 1, fine: atLeast1(e.fine ?? [16, 12]), squash: e.squash ?? true, coarse: atLeast1(e.coarse ?? [92, 24]), density: clamp01(e.density ?? 0.4),
+      band: Math.max(0, e.band ?? 105), seed: e.seed ?? 0, rgb: e.rgb ?? 0,
     }),
     bulge(fx, e, c, src, dst) {
       const R = fx.rect(c), r = e.radius ?? Math.min(R[2], R[3]) / 2, [rx, ry] = typeof r === 'number' ? [r, r] : r;

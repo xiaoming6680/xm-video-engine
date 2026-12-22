@@ -1,13 +1,22 @@
-// 图层效果 · 风格化：mosaic、glow、halftone、noise，和自己写着色器的 custom。参数见 ../effects.ts 开头。
+// 图层效果 · 风格化：mosaic、wash、glow、halftone、noise，和自己写着色器的 custom。参数见 ../effects.ts 开头。
 // bright（取出亮的部分）、addTex（加回去）light.ts 的 lightRays 也用。
 import * as THREE from 'three';
 import { srgb } from '../color';
-import { flat, rad, type Family, type Value } from './core';
+import { clamp01, flat, rad, type Family, type Value } from './core';
 
 const glsl = {
   mosaic: `uniform vec2 cell;
     void main() { vec2 p = fragLP(), q = (floor(p / cell) + 0.5) * cell;
       fragColor = samp(vec2(q.x, size.y / pxs - q.y) * pxs / size); }`,
+  // 一块软边的单色从 dir 的起点那边推过来（at = 盖住多少），边是一条缓缓的弯；没盖到的地方原样留着
+  wash: `uniform vec3 col; uniform vec2 dir; uniform float at, fth, wave, wid, amt; uniform int md;
+    void main() { vec4 x = samp(vUv), R = rectLP(); vec2 p = fragLP() - R.xy - R.zw * 0.5;
+      float E = abs(dir.x) * R.z * 0.5 + abs(dir.y) * R.w * 0.5, s = dot(p, dir) + E + wave * sin(dot(p, vec2(-dir.y, dir.x)) / max(R.w, 1.0) * 5.0);
+      float e = mix(-fth - wave, 2.0 * E + fth + wave, at), m = (1.0 - smoothstep(e - fth, e + fth, s)) * amt;
+      if (wid > 0.0) m *= smoothstep(e - wid - fth, e - wid + fth, s);
+      if (m <= 0.0) { fragColor = x; return; }
+      vec3 d = disp(x);
+      fragColor = fromDisp(mix(d, md == 0 ? abs(d - col) : 1.0 - (1.0 - d) * (1.0 - col), m), x.a); }`,
   // glow: the bright part, premultiplied (blurred and added back by the caller's passes)
   bright: `uniform float th; uniform vec3 tintc; uniform bool useTint;
     void main() { vec4 c = samp(vUv); if (c.a <= 1e-5) { fragColor = vec4(0.0); return; }
@@ -44,12 +53,19 @@ const glsl = {
       fragColor = fromDisp(disp(c) + (n - 0.5) * amount, c.a); }`,
 };
 
-export const stylize: Family<'mosaic' | 'glow' | 'halftone' | 'noise' | 'custom'> = {
+export const stylize: Family<'mosaic' | 'wash' | 'glow' | 'halftone' | 'noise' | 'custom'> = {
   glsl,
   run: {
     mosaic(fx, e, c, src, dst) {
       const [w, h] = typeof e.size === 'number' ? [e.size, e.size] : e.size;
       fx.draw('mosaic', c, src, dst, { cell: [Math.max(0.5, w), Math.max(0.5, h)] });
+    },
+    wash(fx, e, c, src, dst) {
+      const a = rad(e.angle ?? 0);
+      fx.draw('wash', c, src, dst, {
+        col: srgb(e.color), dir: [Math.cos(a), Math.sin(a)], at: clamp01(e.at ?? 0.5), fth: Math.max(1, e.feather ?? 75), wave: Math.max(0, e.wave ?? 50), wid: Math.max(0, e.width ?? 0),
+        amt: clamp01(e.amount ?? 1), md: e.mode === 'screen' ? 1 : 0,
+      });
     },
     glow(fx, e, c, src, dst) {
       const t1 = fx.acquire(c.W, c.H, c.pxs), t2 = fx.acquire(c.W, c.H, c.pxs), f = flat(c), R = (e.radius ?? 20) * c.pxs;

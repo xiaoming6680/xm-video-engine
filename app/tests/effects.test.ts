@@ -60,8 +60,8 @@ const tex = new THREE.Texture();
 const SAMPLE: { [K in Effect['type']]: EffectOf<K> } = {
   blur: { type: 'blur', radius: 4 }, directionalBlur: { type: 'directionalBlur', length: 30 }, radialBlur: { type: 'radialBlur', amount: 0.2 },
   gradientMap: { type: 'gradientMap', stops: ['#102040', '#ffd27a'] }, fill: { type: 'fill', color: '#ff2d6f' }, levels: { type: 'levels', inBlack: 0.1 },
-  hueSat: { type: 'hueSat', hue: 90 }, invert: { type: 'invert' }, threshold: { type: 'threshold' }, posterize: { type: 'posterize', levels: 4 }, exposure: { type: 'exposure', stops: 1 }, desaturate: { type: 'desaturate' },
-  mosaic: { type: 'mosaic', size: 8 }, glow: { type: 'glow', deep: true, color: '#fff' }, halftone: { type: 'halftone', ink: '#000' }, noise: { type: 'noise' },
+  hueSat: { type: 'hueSat', hue: 90 }, invert: { type: 'invert' }, threshold: { type: 'threshold' }, posterize: { type: 'posterize', levels: 4 }, exposure: { type: 'exposure', stops: 1 }, overexpose: { type: 'overexpose' }, desaturate: { type: 'desaturate' },
+  mosaic: { type: 'mosaic', size: 8 }, wash: { type: 'wash', color: '#f71d13' }, glow: { type: 'glow', deep: true, color: '#fff' }, halftone: { type: 'halftone', ink: '#000' }, noise: { type: 'noise' },
   transform: { type: 'transform', rotation: 10 }, offset: { type: 'offset', shift: [30, 0] }, tile: { type: 'tile', extend: 10 }, displace: { type: 'displace' }, wave: { type: 'wave' },
   blockGlitch: { type: 'blockGlitch' }, rgbSplit: { type: 'rgbSplit' }, radialSplit: { type: 'radialSplit', amount: 6 }, tear: { type: 'tear' }, dropShadow: { type: 'dropShadow', softness: 3 }, stroke: { type: 'stroke', color: '#fff' },
   reveal: { type: 'reveal', map: tex, t: 0.5, front: '#fff' }, bulge: { type: 'bulge', amount: 0.5 }, spherize: { type: 'spherize' }, twirl: { type: 'twirl', angle: 120 },

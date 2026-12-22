@@ -5,7 +5,7 @@
 //   第 3 行  转场：线性擦除、径向擦除、光圈擦除、百叶窗、块溶解、噪点溶解（从下往上）、网点溶解（亮处点大）
 //   第 4 行  渐变擦除、翻页、卡片擦除（背面是一张蓝图）；调色：曲线、色彩平衡、亮度对比度、保留颜色
 //   第 5 行  去色、渐变叠加、漏光；图层样式（透明的字和牌子）：内阴影、内发光、外发光、斜面
-//   第 6 行  抠像：色度抠像（绿幕）、亮度抠像、蒙版收缩扩展；最后一格是没加效果的原图
+//   第 6 行  抠像：色度抠像（绿幕）、亮度抠像、蒙版收缩扩展；过曝发白、单色扫过（差值）；最后一格是没加效果的原图
 // ?effects=smoke：每种效果（连老的）各一小格、参数取中间值，渲一帧就把所有着色器都编译一遍；控制台有 Shader Error /
 // program not valid 就是哪个效果坏了（改 effects.ts 之后跑一下：bun scripts/render.ts stills --t 1 --query effects=smoke）
 import * as THREE from 'three';
@@ -125,6 +125,8 @@ export default class DemoEffects extends Scene {
       { zh: '色度抠像', en: 'chromaKey', art: gs, fx: (t) => [{ type: 'chromaKey', color: '#00b140', despill: pp(t), tolerance: 0.3, soft: 0.2 }] },
       { zh: '亮度抠像', en: 'lumaKey', fx: (t) => [{ type: 'lumaKey', level: 0.05 + 0.3 * pp(t), soft: 0.1 }] },
       { zh: '蒙版收缩扩展', en: 'matteChoke', art: cut, fx: (t) => [{ type: 'matteChoke', amount: -8 + 16 * pp(t), soft: 1 }] },
+      { zh: '过曝发白', en: 'overexpose', fx: (t) => [{ type: 'overexpose', amount: pp(t) }] },
+      { zh: '单色扫过', en: 'wash', fx: (t) => [{ type: 'wash', color: '#f71d13', at: pp(t), angle: -60, feather: 12, wave: 8 }] },
       { zh: '原图', en: 'no effect' },
     ];
 
@@ -154,7 +156,7 @@ export default class DemoEffects extends Scene {
       { type: 'blur', radius: 4 }, { type: 'directionalBlur', length: 30 }, { type: 'radialBlur', amount: 0.2 }, { type: 'radialBlur', kind: 'spin', amount: 10 },
       { type: 'gradientMap', stops: ['#102040', '#ffd27a'] }, { type: 'fill', color: '#ff2d6f', opacity: 0.5 }, { type: 'levels', inBlack: 0.1, gamma: 1.3 },
       { type: 'hueSat', hue: 90, saturation: 0.5, lightness: 0.1 }, { type: 'invert' }, { type: 'threshold', level: 0.5, soft: 0.1 }, { type: 'posterize', levels: 4 },
-      { type: 'exposure', stops: 1 }, { type: 'desaturate', amount: 0.8, tint: '#ffe8d8' }, { type: 'mosaic', size: 8 }, { type: 'glow', radius: 10 }, { type: 'glow', radius: 10, deep: true }, { type: 'halftone', size: 6 },
+      { type: 'exposure', stops: 1 }, { type: 'overexpose' }, { type: 'desaturate', amount: 0.8, tint: '#ffe8d8' }, { type: 'wash', color: '#f71d13', feather: 10, wave: 6 }, { type: 'mosaic', size: 8 }, { type: 'glow', radius: 10 }, { type: 'glow', radius: 10, deep: true }, { type: 'halftone', size: 6 },
       { type: 'noise', amount: 0.2 }, { type: 'transform', rotation: 10, scale: 0.9 }, { type: 'offset', shift: [30, 0] }, { type: 'tile', extend: 10 },
       { type: 'displace', amount: 10 }, { type: 'wave', amplitude: 5 }, { type: 'blockGlitch', amount: 10, rgb: 3 }, { type: 'rgbSplit' }, { type: 'radialSplit', amount: 8 }, { type: 'tear', fine: [3, 4], coarse: [12, 30], band: 30 },
       { type: 'dropShadow', softness: 3 }, { type: 'stroke', color: '#fff', width: 3 }, { type: 'reveal', map: m, t: 0.5, soft: 0.2, front: '#fff' },

@@ -1,5 +1,5 @@
 // 图层效果 · 颜色和调色（都在显示空间算，只有 exposure、desaturate 在线性空间）：gradientMap、fill、levels、hueSat、invert、threshold、posterize、
-// exposure、desaturate、curves、colorBalance、brightnessContrast、leaveColor。参数见 ../effects.ts 开头。
+// exposure、overexpose、desaturate、curves、colorBalance、brightnessContrast、leaveColor。参数见 ../effects.ts 开头。
 import * as THREE from 'three';
 import { linear, srgb } from '../color';
 import type { Curve } from '../effects';
@@ -36,6 +36,10 @@ const glsl = {
     void main() { vec4 c = samp(vUv); if (c.a <= 1e-5) { fragColor = c; return; }
       float n = max(levels, 2.0) - 1.0; fragColor = fromDisp(floor(disp(c) * n + 0.5) / n, c.a); }`,
   exposure: `uniform float k; void main() { vec4 c = samp(vUv); fragColor = vec4(c.rgb * k, c.a); }`,
+  overexpose: `uniform float amount;
+    void main() { vec4 c = samp(vUv); if (c.a <= 1e-5) { fragColor = c; return; }
+      vec3 d = disp(c); fragColor = fromDisp(mix(d, 1.0 - (1.0 - d) * (1.0 - min(d * 1.12, 1.0)), amount), c.a);
+      fragColor.rgb *= max(unpm(c), 1.0); }`,
   desaturate: `uniform float amount; uniform vec3 tint; void main() { vec4 c = samp(vUv); fragColor = vec4(mix(c.rgb, luma(c.rgb) * tint, amount), c.a); }`,
   // lut: 256 x 1, r g b curves (the master rgb curve already folded in) and alpha, read with a manual lerp
   curves: `uniform sampler2D lut; uniform bool hdr;
@@ -96,7 +100,7 @@ export function curveTable(pts: Curve | undefined, n = 256): Float32Array {
 }
 const lookup = (tab: Float32Array, v: number) => { const f = Math.min(1, Math.max(0, v)) * (tab.length - 1), i = Math.floor(f), j = Math.min(i + 1, tab.length - 1); return tab[i]! + (tab[j]! - tab[i]!) * (f - i); };
 
-export const color: Family<'gradientMap' | 'fill' | 'levels' | 'hueSat' | 'invert' | 'threshold' | 'posterize' | 'exposure' | 'desaturate' | 'curves' | 'colorBalance' | 'brightnessContrast' | 'leaveColor'> = {
+export const color: Family<'gradientMap' | 'fill' | 'levels' | 'hueSat' | 'invert' | 'threshold' | 'posterize' | 'exposure' | 'overexpose' | 'desaturate' | 'curves' | 'colorBalance' | 'brightnessContrast' | 'leaveColor'> = {
   glsl,
   run: {
     gradientMap: (fx, e, c, src, dst) => fx.draw('gradientMap', c, src, dst, { ...rampOf(e.stops), amount: e.amount ?? 1 }),
@@ -107,6 +111,7 @@ export const color: Family<'gradientMap' | 'fill' | 'levels' | 'hueSat' | 'inver
     threshold: (fx, e, c, src, dst) => fx.draw('threshold', c, src, dst, { level: e.level ?? 0.5, soft: e.soft ?? 0 }),
     posterize: (fx, e, c, src, dst) => fx.draw('posterize', c, src, dst, { levels: e.levels }),
     exposure: (fx, e, c, src, dst) => fx.draw('exposure', c, src, dst, { k: 2 ** e.stops }),
+    overexpose: (fx, e, c, src, dst) => fx.draw('overexpose', c, src, dst, { amount: clamp01(e.amount ?? 1) }),
     desaturate: (fx, e, c, src, dst) => fx.draw('desaturate', c, src, dst, { amount: clamp01(e.amount ?? 1), tint: linear(e.tint ?? '#fff') }),
     curves(fx, e, c, src, dst) {
       const lut = fx.dataTex(`curves:${JSON.stringify([e.rgb, e.r, e.g, e.b, e.a])}`, () => {

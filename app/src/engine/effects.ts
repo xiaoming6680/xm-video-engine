@@ -30,10 +30,14 @@
 //     threshold        level 0.5、soft 0（过渡带宽，0–1）
 //     posterize        levels（每通道几档）
 //     exposure         stops（线性 × 2^stops：+2 = 亮 4 倍，冲白、过曝帧用；HDR 保留）
+//     overexpose       amount 1（0–1）：过曝发白，中间调提亮、高光推到纯白，黑的不动（显示空间里和自己滤色一次；exposure 是整体乘亮）
 //     desaturate       amount 1（0–1）、tint '#fff'（灰里带一点冷暖）：按亮度压成灰，在线性空间算、HDR 保留（hueSat 的 −1 按色相环算，
 //                      黄会变暗、红会变亮，而且截掉高光；镜头里先灰后彩用这个）
 //   风格化
 //     mosaic           size（块边长，px，或 [w, h]）
+//     wash             color、at 0.5（盖住了多少：0 没有、1 整屏）、angle 0（从哪边推过来，方向同 linearWipe）、mode 'difference'（差值：黑变成
+//                      这个颜色，白变成它的补色）| 'screen'（滤色：只加亮）、feather 75（边的软硬 px）、wave 50（边弯多少 px）、width 0（给了就是一条
+//                      这么宽的带子，不是整半边）、amount 1：一块软边的单色扫过画面，只停一两帧，比整屏闪白有意思
 //     glow             threshold 0.6（显示空间亮度）、radius 20、intensity 1、color（给了就把光染成这个颜色）、
 //                      deep false（true = 一圈紧的核心加几层越来越宽、越来越淡的光，拖得远，像 Deep Glow）
 //     halftone         size 8（网点间距 px）、angle 45、ink（不给 = 用原图颜色）、paper（不给 = 透明）、shape 'dot' | 'line'
@@ -49,9 +53,10 @@
 //     rgbSplit         offset [6, 0]（红 +offset、蓝 −offset、绿不动）：整幅错开一样多
 //     radialSplit      amount（px：四角处红、蓝各错开多少；负数红蓝对调）、power 1（1 = 离中心越远错得越多，匀速；2 = 只在靠边处明显）、center：
 //                      镜头的色差，画面和字可以各给各的量
-//     tear             amount 1（0–1，整体力度）、fine [5, 7]（细的一档：几 px 一行、最多横移几 px）、coarse [42, 124]（粗的一档）、density 0.44
-//                      （粗的一档里多少行被推开）、band 95（一段一段地撕，一段大约多高；0 = 整幅都撕）、seed 0（每帧换一个才会抖：frameIdx(t)）、
-//                      rgb 0（撕开的地方红蓝再错开几 px）：扫描线撕裂
+//     tear             amount 1（0–1，整体力度）、fine [16, 12]（细的一档：几 px 高一条、最多横移几 px）、squash true（每条压成同一行再错开，
+//                      竖着看是拉丝；false = 只错开）、coarse [92, 24]（偶尔有大条错得更多）、density 0.4（大条里多少被推开）、band 105（一段一段地
+//                      撕，一段大约多高；0 = 整幅都撕）、seed 0（换一个就换一种花纹，每秒换 24 次比每帧换像真的）、rgb 0（撕开的地方红蓝再错开
+//                      几 px）：扫描线撕裂。大块横移（细条 5 px、大条推开一百多 px）就写 fine [5, 7]、squash false、coarse [42, 124]
 //   图层样式
 //     dropShadow       color '#000'、opacity 1、offset [6, 6]、softness 0（0 = 硬边投影）、only false（只留影子）
 //     stroke           color、width 4、position 'outside' | 'center' | 'inside'、opacity 1（沿 alpha 描边）
@@ -169,8 +174,10 @@ export type Effect =
   | { type: 'threshold'; level?: number; soft?: number }
   | { type: 'posterize'; levels: number }
   | { type: 'exposure'; stops: number }
+  | { type: 'overexpose'; amount?: number }
   | { type: 'desaturate'; amount?: number; tint?: Col }
   | { type: 'mosaic'; size: number | V2 }
+  | { type: 'wash'; color: Col; at?: number; angle?: number; mode?: 'difference' | 'screen'; feather?: number; wave?: number; width?: number; amount?: number }
   | { type: 'glow'; threshold?: number; radius?: number; intensity?: number; color?: Col; deep?: boolean }
   | { type: 'halftone'; size?: number; angle?: number; ink?: Col; paper?: Col; shape?: 'dot' | 'line' }
   | { type: 'noise'; amount?: number; seed?: number; mono?: boolean; size?: number }
@@ -182,7 +189,7 @@ export type Effect =
   | { type: 'blockGlitch'; amount?: number; block?: V2; density?: number; seed?: number; rgb?: number }
   | { type: 'rgbSplit'; offset?: V2 }
   | { type: 'radialSplit'; amount: number; power?: number; center?: V2 }
-  | { type: 'tear'; amount?: number; fine?: V2; coarse?: V2; density?: number; band?: number; seed?: number; rgb?: number }
+  | { type: 'tear'; amount?: number; fine?: V2; squash?: boolean; coarse?: V2; density?: number; band?: number; seed?: number; rgb?: number }
   | { type: 'dropShadow'; color?: Col; opacity?: number; offset?: V2; softness?: number; only?: boolean }
   | { type: 'stroke'; color: Col; width?: number; position?: 'outside' | 'center' | 'inside'; opacity?: number }
   | { type: 'reveal'; map: ArrivalMap | THREE.Texture; t: number; soft?: number; invert?: boolean; front?: Col; frontTime?: number }
@@ -261,7 +268,7 @@ export function effectPad(e: Effect, size?: readonly [number, number]): number {
     case 'blockGlitch': return Math.abs(e.amount ?? 40) + Math.abs(e.rgb ?? 0);
     case 'rgbSplit': return Math.hypot(...(e.offset ?? [6, 0]));
     case 'radialSplit': return Math.abs(e.amount);
-    case 'tear': return Math.abs(e.amount ?? 1) * ((e.fine?.[1] ?? 7) + (e.coarse?.[1] ?? 124) + Math.abs(e.rgb ?? 0));
+    case 'tear': return Math.abs(e.amount ?? 1) * ((e.fine?.[1] ?? 12) + (e.coarse?.[1] ?? 24) + Math.abs(e.rgb ?? 0));
     case 'tile': return Math.max(0, e.extend);
     case 'transform': return Math.hypot(...(e.position ?? [0, 0]));
     default: return 0;
