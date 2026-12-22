@@ -42,35 +42,41 @@ export function alive(pid: number) {
 
 export interface Proc { pid: number; ppid: number; name: string; cmd: string; start: number }
 
-/** Every process: pid, parent, executable name, command line and start time (ms since the epoch). */
-export function listProcesses(): Proc[] {
-  if (process.platform === 'win32') {
-    const ps = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { ' +
-      '[pscustomobject]@{ pid=$_.ProcessId; ppid=$_.ParentProcessId; name=$_.Name; cmd=$_.CommandLine; ' +
-      'start=$(if ($_.CreationDate) { [long](($_.CreationDate.ToUniversalTime() - [datetime]\'1970-01-01\').TotalMilliseconds) } else { 0 }) } } | ConvertTo-Json -Compress';
-    const r = Bun.spawnSync(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], { stdout: 'pipe', stderr: 'ignore' });
-    const rows = JSON.parse(r.stdout.toString() || '[]') as Proc | Proc[];
+const WINDOWS = process.platform === 'win32';
+/** The command that lists processes; `pid`: that one only. */
+const processQuery = (pid?: number) => (WINDOWS
+  ? ['powershell', '-NoProfile', '-NonInteractive', '-Command',
+    `[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process${pid ? ` -Filter 'ProcessId=${pid}'` : ''} | ForEach-Object { ` +
+    '[pscustomobject]@{ pid=$_.ProcessId; ppid=$_.ParentProcessId; name=$_.Name; cmd=$_.CommandLine; ' +
+    'start=$(if ($_.CreationDate) { [long](($_.CreationDate.ToUniversalTime() - [datetime]\'1970-01-01\').TotalMilliseconds) } else { 0 }) } } | ConvertTo-Json -Compress']
+  : ['ps', ...(pid ? ['-p', String(pid)] : ['-ax']), '-o', 'pid=,ppid=,etimes=,args=']);
+function parseProcesses(out: string): Proc[] {
+  if (WINDOWS) {
+    const rows = JSON.parse(out || '[]') as Proc | Proc[];
     return (Array.isArray(rows) ? rows : [rows]).map((p) => ({ ...p, cmd: p.cmd ?? '', name: p.name ?? '' }));
   }
-  const r = Bun.spawnSync(['ps', '-axo', 'pid=,ppid=,etimes=,args='], { stdout: 'pipe', stderr: 'ignore' });
   const now = Date.now();
-  return r.stdout.toString().split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m) => m !== null)
+  return out.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m) => m !== null)
     .map((m) => ({ pid: +m[1]!, ppid: +m[2]!, start: now - +m[3]! * 1000, cmd: m[4]!, name: path.basename(m[4]!.split(' ')[0]!) }));
 }
+/** Every process: pid, parent, executable name, command line and start time (ms since the epoch). */
+export const listProcesses = (pid?: number): Proc[] => parseProcesses(Bun.spawnSync(processQuery(pid), { stdout: 'pipe', stderr: 'ignore' }).stdout.toString());
 
 /**
  * The processes this one was started through, nearest first (at most `depth`): the shell, an npm shim (sh / cmd
  * running bun), the terminal's shell. A walk stops at a parent that started after its child (its pid was reused).
+ * Asynchronous: listing the processes takes 1–3 s on Windows, and nothing has to wait for it.
  */
-export function ancestors(depth = 3): number[] {
-  const by = new Map(listProcesses().map((p) => [p.pid, p]));
+export async function ancestors(depth = 3): Promise<number[]> {
+  const q = Bun.spawn(processQuery(), { stdout: 'pipe', stderr: 'ignore' });
+  const by = new Map(parseProcesses(await new Response(q.stdout).text()).map((p) => [p.pid, p]));
   const out: number[] = [];
   let p = by.get(process.pid);
   while (p && out.length < depth) {
-    const q = by.get(p.ppid);
-    if (!q || q.pid <= 4 || (q.start && p.start && q.start > p.start + 1000)) break;
-    out.push(q.pid);
-    p = q;
+    const up = by.get(p.ppid);
+    if (!up || up.pid <= 4 || (up.start && p.start && up.start > p.start + 1000)) break;
+    out.push(up.pid);
+    p = up;
   }
   return out;
 }
@@ -81,4 +87,51 @@ export function watchParents(pids: number[], stop: () => void) {
   if (!watch.length) return;
   const timer = setInterval(() => { if (watch.some((p) => !alive(p))) { clearInterval(timer); stop(); } }, 1500);
   timer.unref();
+}
+
+// ---- 命令行
+/**
+ * 检查命令行参数，返回不带 -- 的那些。写错的参数直接报错，不悄悄忽略（写成 --time 12 却一直在渲第 0 秒，比报错难查得多）。
+ * valued：后面跟一个值的；flags：单独一个的。
+ */
+export function checkArgs(argv: readonly string[], valued: readonly string[], flags: readonly string[]): string[] {
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (!a.startsWith('--')) { rest.push(a); continue; }
+    const k = a.slice(2);
+    if (flags.includes(k)) continue;
+    if (!valued.includes(k)) throw new Error(`不认识的参数 --${k}。能用的有：${[...valued, ...flags].map((x) => `--${x}`).join(' ')}`);
+    if (argv[i + 1] === undefined || argv[i + 1]!.startsWith('--')) throw new Error(`--${k} 后面要跟一个值`);
+    i++;
+  }
+  return rest;
+}
+/** 参数写错这类人能看懂的错：只打一行说明就退出（退出码 2），不打调用栈。 */
+export function orExit<T>(f: () => T): T {
+  try { return f(); } catch (e) { console.error((e as Error).message); process.exit(2); }
+}
+
+// ---- 静帧：时刻怎么写、文件叫什么
+/**
+ * 时刻列表：'12.5,13,14:15:0.1' → [12.5, 13, 14, 14.1, …, 15]。逗号隔开，每项是一个时刻，或 起:止:步长（两头都算，步长不写是 1 秒）。
+ * 写错了就报错说清是哪一项。
+ */
+export function parseTimes(text: string): number[] {
+  const out: number[] = [];
+  for (const item of text.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const v = item.split(':').map(Number), [a, b, step] = [v[0]!, v[1] ?? v[0]!, v[2] ?? 1];
+    if (v.length > 3 || v.some((x) => !Number.isFinite(x) || x < 0) || b < a || step <= 0) throw new Error(`时刻「${item}」看不懂：写一个秒数（12.5），或 起:止:步长（14:15:0.1）`);
+    for (let i = 0; i <= Math.floor((b - a) / step + 1e-6); i++) out.push(+(a + i * step).toFixed(6));
+  }
+  if (!out.length) throw new Error('没有时刻：写成 12.5,13 或 14:15:0.1');
+  return out;
+}
+/** 两位小数，和 Python 的 f'{t:.2f}' 一样（正好在中间的取偶数：0.125 → 0.12）：tools/refmatch.py 按这个名字找图。 */
+const two = (t: number) => (Number.isInteger(t * 8) && !Number.isInteger(t * 4) ? Math.round(t * 50) / 50 : t).toFixed(2);
+/** 一批静帧的文件名：f_0012.50.png；取样太密、两位小数会撞名的几张写到三位。 */
+export function frameNames(times: readonly number[]): string[] {
+  const same = new Map<string, Set<number>>();
+  for (const t of times) same.set(two(t), (same.get(two(t)) ?? new Set()).add(t));
+  return times.map((t) => `f_${same.get(two(t))!.size > 1 ? t.toFixed(3).padStart(8, '0') : two(t).padStart(7, '0')}.png`);
 }

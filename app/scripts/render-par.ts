@@ -41,7 +41,7 @@ function abort(why: string, code = 1) {
 process.on('exit', cleanup);
 process.on('SIGINT', () => abort('SIGINT', 130));
 process.on('SIGTERM', () => abort('SIGTERM', 143));
-if (!argv.includes('--no-watch')) watchParents(ancestors(), () => abort('the shell that started this export is gone'));
+if (!argv.includes('--no-watch')) void ancestors().then((up) => watchParents(up, () => abort('the shell that started this export is gone')));
 const opt = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
 const pass: string[] = [];
 for (let i = 0; i < argv.length; i++) {

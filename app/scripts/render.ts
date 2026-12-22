@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Offline renderer. Drives the app in headless Edge/Chrome (?export=1) and either
-//   stills:  bun scripts/render.ts stills --t 110.5,120 [--only id1,id2] [--out dir]
+//   stills:  bun scripts/render.ts stills --t 110.5,120,130:131:0.1 [--only id1,id2] [--out dir]
+//            （时刻，或 起:止:步长；只载入这些时刻用到的场景；某一张出错不影响别的，最后列出来）
 //   sheet:   bun scripts/render.ts sheet --from 105 --to 120 [--n 12] [--cols 4] [--only ids] [--out file.png]   (or --times a,b,c | --cuts)
 //   perf:    bun scripts/render.ts perf --from 110 --to 115 [--only ids] [--samples 1] [--shutter 0.5]
 //            (frame times, and the GPU texture count every 60 frames: a count that keeps climbing is a VRAM leak)
@@ -40,13 +41,18 @@
 import { chromium, type Page } from 'playwright-core';
 import { mkdirSync as mkdirSync0, existsSync } from 'node:fs';
 import path from 'node:path';
-import { config, findFfmpeg, killTree, ancestors, watchParents } from './common';
+import { ancestors, checkArgs, config, findFfmpeg, frameNames, killTree, orExit, parseTimes, watchParents } from './common';
+import { brief, ContextLost, grabber } from './frames';
 import { TONE_LIMITS, toneIssues, type Tone } from '../src/engine/tone';
 // (Bun on Windows throws EEXIST for an existing directory with a non-ASCII path, even with recursive)
 const mkdirSync = (p: string, o: { recursive: boolean }) => { if (!existsSync(p)) mkdirSync0(p, o); };
 
 const argv = process.argv.slice(2);
-const mode = argv[0] ?? 'stills';
+const MODES = ['stills', 'sheet', 'perf', 'video', 'beatcheck', 'animatic', 'info', 'scan', 'cues', 'curves', 'track', 'tone', 'glyphs', 'gpu'];
+const mode = argv[0] ?? '';
+if (!MODES.includes(mode)) { console.error(`第一个参数写要做什么：${MODES.join('、')}（用法见文件开头）`); process.exit(2); }
+orExit(() => checkArgs(argv, ['t', 'times', 'from', 'to', 'n', 'cols', 'step', 'fps', 'out', 'only', 'query', 'song', 'scale', 'samples', 'min-samples', 'max-samples', 'tol', 'shutter',
+  'crf', 'preset', 'x264', 'af', 'black', 'white', 'channel', 'angle', 'url', 'parent'], ['cuts', 'noaudio', 'headed', 'software', 'no-watch']));
 const opt = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : d; };
 const flag = (k: string) => argv.includes(`--${k}`);
 const APP = path.resolve(import.meta.dir, '..');
@@ -58,6 +64,8 @@ const OW = LW * SCALE, OH = LH * SCALE; // output size
 const SAMPLES = opt('samples', '1') === 'auto'
   ? { min: +opt('min-samples', '4')!, max: +opt('max-samples', '324')!, tol: +opt('tol', '3')! }
   : +opt('samples', '1')!;
+// --t / --times：先看懂再开浏览器
+const TIMES = orExit(() => (mode === 'stills' ? parseTimes(opt('t') ?? '0') : opt('times') ? parseTimes(opt('times')!) : null));
 const hist = (h: Record<string, number>) => Object.entries(h).sort((a, b) => +a[0] - +b[0]).map(([k, v]) => `${k}:${v}`).join(' ');
 const ROOT = path.resolve(APP, '..');
 const FFMPEG = findFfmpeg();
@@ -85,7 +93,8 @@ function abort(why: string, code = 1) {
 process.on('exit', cleanup);
 process.on('SIGINT', () => abort('SIGINT', 130));
 process.on('SIGTERM', () => abort('SIGTERM', 143));
-if (!flag('no-watch')) watchParents(opt('parent') ? [+opt('parent')!] : ancestors(), () => abort('the process that started this render is gone'));
+const orphaned = () => abort('the process that started this render is gone');
+if (opt('parent')) watchParents([+opt('parent')!], orphaned); else if (!flag('no-watch')) void ancestors().then((up) => watchParents(up, orphaned));
 
 async function reachable(url: string) {
   try { const r = await fetch(url, { signal: AbortSignal.timeout(1500) }); return r.ok; } catch { return false; }
@@ -99,14 +108,14 @@ async function ensureServer(): Promise<{ url: string; stop: () => void }> {
   // a port nobody answers on: with --strictPort a taken port makes our vite exit, and the run would then render
   // whichever project's server holds that port (it happened with other projects' renders running)
   let port = 0;
-  for (let i = 0; i < 40 && !port; i++) { const p = 5300 + Math.floor(Math.random() * 500); if (!(await reachable(`http://localhost:${p}`))) port = p; }
+  for (let i = 0; i < 40 && !port; i++) { const p = 5300 + Math.floor(Math.random() * 500); if (!(await reachable(`http://127.0.0.1:${p}`))) port = p; }
   if (!port) throw new Error('no free port in 5300-5799 for the render server');
   // no live reload: a file saved mid-render must not reload the page
   // (bun x, not bunx: started straight from this bun, no cmd.exe shim in between; --strictPort marks a render server,
   // kill-render.ts goes by it)
-  const proc = Bun.spawn([process.execPath, 'x', 'vite', '--port', String(port), '--strictPort'], { cwd: APP, stdout: 'ignore', stderr: 'ignore', env: { ...process.env, PDOOM_NO_HMR: '1' } });
+  const proc = Bun.spawn([process.execPath, 'x', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: APP, stdout: 'ignore', stderr: 'ignore', env: { ...process.env, PDOOM_NO_HMR: '1' } });
   kids.add(proc.pid);
-  const u = `http://localhost:${port}`;
+  const u = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100 && !(await reachable(u)); i++) {
     if (proc.exitCode !== null) throw new Error(`the render server (vite on ${port}) exited before answering: port taken? rerun`);
     await Bun.sleep(100);
@@ -126,6 +135,9 @@ async function ensureServer(): Promise<{ url: string; stop: () => void }> {
 const ANGLE_NAME = opt('angle', process.platform === 'darwin' ? 'metal' : process.platform === 'win32' ? 'vulkan' : '');
 const ANGLE = ANGLE_NAME ? [`--use-angle=${ANGLE_NAME}`] : [];
 
+// stills and sheets load a scene when a frame first needs it; the others visit every scene anyway
+const LAZY = ['stills', 'sheet', 'tone'].includes(mode);
+
 async function openPage(url: string) {
   const browser = await chromium.launch({
     channel: opt('channel', 'msedge'),
@@ -139,7 +151,7 @@ async function openPage(url: string) {
   const only = opt('only');
   // a video of a part of the song (each render-par chunk) loads only the scenes in it (main.ts ?span)
   const span = mode === 'video' && opt('from') && opt('to') ? `&span=${opt('from')},${opt('to')}` : '';
-  const modeQ = (mode === 'beatcheck' ? '&beatcheck=1' : mode === 'animatic' ? '&animatic=1' : mode === 'glyphs' ? '&glyphcheck=1' : '') + (SONG ? `&song=${encodeURIComponent(SONG)}` : '') + span;
+  const modeQ = (LAZY ? '&lazy=1' : '') + (mode === 'beatcheck' ? '&beatcheck=1' : mode === 'animatic' ? '&animatic=1' : mode === 'glyphs' ? '&glyphcheck=1' : '') + (SONG ? `&song=${encodeURIComponent(SONG)}` : '') + span;
   await page.goto(`${url}/?export=1${modeQ}${only ? `&only=${only}` : ''}${SCALE !== 1 ? `&scale=${SCALE}` : ''}${opt('query') ? `&${opt('query')}` : ''}`);
   await page.waitForFunction(() => (window as any).__pdoom?.ready || (window as any).__pdoom?.error, null, { timeout: 120000 });
   const err = await page.evaluate(() => (window as any).__pdoom.error);
@@ -153,8 +165,6 @@ async function openPage(url: string) {
   if (/SwiftShader|llvmpipe|Basic Render|no WebGL2/i.test(gpu) && !flag('software')) throw new Error(`--angle ${ANGLE_NAME || '(default)'} runs on ${gpu}, not the GPU: try --angle d3d11 (or --software to render anyway)`);
   const size: [number, number] = await page.evaluate(() => [(window as any).__pdoom.width ?? 0, (window as any).__pdoom.height ?? 0]);
   if (size[0] !== OW || size[1] !== OH) throw new Error(`app renders ${size[0]}x${size[1]}, expected ${OW}x${OH} (--scale ${SCALE})`);
-  const sceneErrors: string[] = await page.evaluate(() => (window as any).__pdoom.errors);
-  if (sceneErrors.length) console.error('SCENE ERRORS:\n' + sceneErrors.join('\n'));
   return { browser, page, logs };
 }
 
@@ -179,19 +189,26 @@ function contextLostError(at: number, cause?: unknown) {
   );
 }
 
+/** 一个个时刻出图；某一张出错不影响别的，最后一起报。 */
 async function stills(page: Page, times: number[], outDir: string) {
   mkdirSync(outDir, { recursive: true });
-  const files: string[] = [];
-  for (const t of times) {
-    const k: number = await page.evaluate(([t, s, sh]) => (window as any).__pdoom.still(t, s, sh), [t, SAMPLES, +opt('shutter', '0.5')!] as const);
-    const f = path.join(outDir, `f_${t.toFixed(2).padStart(7, '0')}.png`);
-    if (typeof SAMPLES !== 'number') console.log(`t=${t}: ${k} sub-frames`);
-    // at scale > 1 the canvas is shown downscaled on the page: save the full-res pixel buffer instead
-    if (SCALE !== 1) await Bun.write(f, Buffer.from(await page.evaluate(() => (window as any).__pdoom.png()), 'base64'));
-    else await page.screenshot({ path: f, clip: { x: 0, y: 0, width: LW, height: LH } });
-    files.push(f);
-  }
-  return files;
+  const files: string[] = [], wrong: string[] = [], names = frameNames(times), grab = grabber(page);
+  try {
+    for (const [i, t] of times.entries()) {
+      try {
+        const r = await grab.still(t, SAMPLES, +opt('shutter', '0.5')!), f = path.join(outDir, names[i]!);
+        if (typeof SAMPLES !== 'number') console.log(`t=${t}: ${r.samples} sub-frames`);
+        await Bun.write(f, r.png);
+        files.push(f);
+        for (const x of r.failures) wrong.push(`${t} s [${x.id}] ${brief(x.message)}`);
+      } catch (e) {
+        if (e instanceof ContextLost) throw e; // 后面的也出不来了
+        wrong.push(`${t} s 没有出图：${(e as Error).message}`);
+      }
+    }
+  } finally { grab.stop(); }
+  console.log(files.join('\n'));
+  if (wrong.length) { console.error(`出错的（场景出错时图里是暗红底）：\n${wrong.join('\n')}`); process.exitCode = 1; }
 }
 
 async function sheet(page: Page, times: number[], cols: number, out: string) {
@@ -264,7 +281,7 @@ async function video(page: Page, from: number, to: number, fps: number, out: str
   const total = Math.round(to * fps) - Math.round(from * fps);
   const t0 = performance.now();
   const server = Bun.serve({
-    port: 0,
+    hostname: '127.0.0.1', port: 0,
     fetch(req, srv) { return srv.upgrade(req) ? undefined : new Response('ws only', { status: 400 }); },
     websocket: {
       maxPayloadLength: Math.max(64 * 1024 * 1024, OW * OH * 4 + 1024),
@@ -280,7 +297,7 @@ async function video(page: Page, from: number, to: number, fps: number, out: str
       },
     },
   });
-  const used: Record<string, number> = await page.evaluate((o) => (window as any).__pdoom.stream(o), { from, to, fps, ws: `ws://localhost:${server.port}`, samples: SAMPLES, shutter: +opt('shutter', '0.5')!, inflight: 4 });
+  const used: Record<string, number> = await page.evaluate((o) => (window as any).__pdoom.stream(o), { from, to, fps, ws: `ws://127.0.0.1:${server.port}`, samples: SAMPLES, shutter: +opt('shutter', '0.5')!, inflight: 4 });
   // wait for all frames to arrive
   while (frames < total) await Bun.sleep(20);
   ff.stdin.end();
@@ -293,6 +310,12 @@ async function video(page: Page, from: number, to: number, fps: number, out: str
 
 const { url, stop } = await ensureServer();
 const { browser, page, logs } = await openPage(url);
+/** 载不起来的场景（用到才载的那几种方式要跑完才知道）。 */
+const sceneErrors = async () => {
+  const list: string[] = await page.evaluate(() => (window as any).__pdoom.errors);
+  if (list.length) console.error('SCENE ERRORS:\n' + list.join('\n'));
+};
+if (!LAZY) await sceneErrors();
 try {
   if (mode === 'gpu') {
     console.log(await page.evaluate(() => {
@@ -301,13 +324,12 @@ try {
       return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     }));
   } else if (mode === 'stills') {
-    const times = (opt('t') ?? '0').split(',').map(Number);
-    const files = await stills(page, times, opt('out', path.join(ROOT, 'out/stills'))!);
-    console.log(files.join('\n'));
+    await stills(page, TIMES!, opt('out', path.join(ROOT, 'out/stills'))!);
+    for (let i = logs.length - 1; i >= 0; i--) if (/^\[error\] scene \S+ (failed|render error)/.test(logs[i]!)) logs.splice(i, 1); // 上面已经一条一条报过
   } else if (mode === 'sheet') {
     const from = +opt('from', String(VIDEO_START))!, to = +opt('to', String(VIDEO_START + 10))!, n = +opt('n', '12')!;
     let times = Array.from({ length: n }, (_, i) => from + ((to - from) * i) / Math.max(1, n - 1));
-    if (opt('times')) times = opt('times')!.split(',').map(Number);
+    if (TIMES) times = TIMES;
     if (flag('cuts')) {
       // 4 frames around every timeline boundary: 2 frames before, 2 after
       const tl: { id: string; start: number }[] = await page.evaluate(() => (window as any).__pdoom.timeline);
@@ -415,7 +437,8 @@ try {
     const dur: number = await page.evaluate(() => (window as any).__pdoom.duration);
     const def = mode === 'beatcheck' ? 'out/check/beatcheck.mp4' : 'out/animatic/animatic.mp4';
     await video(page, +opt('from', String(VIDEO_START))!, +opt('to', String(Math.min(dur, VIDEO_END)))!, +opt('fps', '30')!, path.resolve(opt('out', path.join(ROOT, def))!));
-  } else throw new Error(`unknown mode '${mode}'`);
+  }
+  if (mode === 'sheet' || mode === 'tone') await sceneErrors();
   const lost = await contextLost(page);
   if (lost) throw contextLostError(lost.at);
   if (logs.length) console.error('BROWSER LOG:\n' + logs.slice(0, 40).join('\n'));

@@ -2,6 +2,7 @@
 // a frame first needs it: stills). Edits reach a running page through src/hot.ts.
 import { Engine, SONG_DIR, type AdaptiveSampling } from './engine/engine';
 import { glyphReport, installGlyphCheck } from './engine/glyphcheck';
+import { FramePipe } from './engine/framepipe';
 import { PW, PH, SCALE } from './engine/gl';
 import { swapped } from './candidates';
 import { HotReload, keepPosition, takePosition } from './hot';
@@ -70,6 +71,7 @@ function setupExport() {
   canvas.style.height = `${H}px`;
   // (three.js lets the browser restore a lost context, so by the time render.ts asks it may be back: remember the loss)
   let lostAt: number | null = null;
+  const pipes: Record<string, Promise<FramePipe>> = {};
   canvas.addEventListener('webglcontextlost', () => { lostAt ??= Number(window.__pdoom?.at); });
   window.__pdoom = {
     engine,
@@ -131,31 +133,14 @@ function setupExport() {
       for (const t of times) { await this.still(t); frames.push(await engine.readPixelsAsync()); }
       return toneOf(frames, PW, PH);
     },
-    /** The last rendered frame as a full-resolution (PW x PH) PNG, base64 (for stills at scale > 1). */
-    async png() {
-      const px = await engine.readPixelsAsync(), row = PW * 4;
-      const img = new ImageData(PW, PH);
-      for (let y = 0; y < PH; y++) img.data.set(px.subarray((PH - 1 - y) * row, (PH - y) * row), y * row); // bottom-up -> top-down
-      const oc = new OffscreenCanvas(PW, PH);
-      oc.getContext('2d')!.putImageData(img, 0, 0);
-      const b = new Uint8Array(await (await oc.convertToBlob({ type: 'image/png' })).arrayBuffer());
-      let s = '';
-      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-      return btoa(s);
-    },
     /**
-     * Render [from, to) at fps and stream raw RGBA frames (bottom-up) over a WebSocket.
-     * Returns when all frames were sent, with a histogram of sub-frames per frame. With `inflight`, the
-     * receiver acknowledges each frame it has handed on (a text message with its running count) and at
-     * most `inflight` frames are unacknowledged:
+     * Render [from, to) at fps and stream raw RGBA frames (bottom-up) over a WebSocket (engine/framepipe.ts).
+     * Returns when all frames were handed on, with a histogram of sub-frames per frame. The receiver acknowledges each
+     * frame it has handed on (a text message with its running count) and at most `inflight` frames are unacknowledged:
      * backpressure from the encoder, so a slow encode (4K) cannot pile frames up in the receiver's memory.
      */
     async stream(opts: { from: number; to: number; fps: number; ws: string; samples?: number | AdaptiveSampling; shutter?: number; inflight?: number }) {
-      const ws = new WebSocket(opts.ws);
-      ws.binaryType = 'arraybuffer';
-      let acked = 0;
-      ws.onmessage = (e) => { if (typeof e.data === 'string') acked = Math.max(acked, +e.data || 0); };
-      await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = (e) => rej(e); });
+      const pipe = await FramePipe.open(opts.ws);
       const dt = 1 / opts.fps;
       const n0 = Math.round(opts.from * opts.fps), n1 = Math.round(opts.to * opts.fps);
       const buf = new Uint8Array(PW * PH * 4);
@@ -177,14 +162,16 @@ function setupExport() {
         const k = engine.render(n * dt, dt, false, S, SH);
         used[k] = (used[k] ?? 0) + 1;
         await engine.readPixelsAsync(buf);
-        if (opts.inflight) while (n - n0 - acked >= opts.inflight) await new Promise((r) => setTimeout(r, 2));
-        while (ws.bufferedAmount > 64 * 1024 * 1024) await new Promise((r) => setTimeout(r, 2));
-        ws.send(buf);
-        if (n % 30 === 0) await new Promise((r) => setTimeout(r, 0)); // let the socket flush
+        await pipe.send(buf, opts.inflight ?? 4);
       }
-      while (ws.bufferedAmount > 0) await new Promise((r) => setTimeout(r, 5));
-      ws.close();
+      await pipe.close();
       return used;
+    },
+    /** Send the last rendered frame's pixels to a WebSocket; resolves once they have arrived (scripts/frames.ts). */
+    async send(url: string) {
+      const pipe = await (pipes[url] ??= FramePipe.open(url));
+      await pipe.send(await engine.readPixelsAsync());
+      await pipe.flush();
     },
   };
   window.__pdoom.ready = true;
