@@ -10,6 +10,9 @@ Rerun after changing any Chinese text:
   uv run --no-project --with fonttools python <engine>/analysis/make_fonts_zh.py [--gb2312] [--extra <font>[#n]]… [NotoSansSC[wght].ttf] [NotoSerifSC[wght].ttf]
 (defaults: the copies Windows 11 ships in C:/Windows/Fonts; Google Fonts has the same files)
 --gb2312: also keep every GB2312 character (larger files, for work in progress: new text needs no rerun).
+Every character comes with its neighbours in code order (NEAR each side, common ones only): the text animator swaps
+Chinese glyphs for their neighbours (app/src/engine/textanim.ts shiftChar: same radical, "almost right"), and only
+lands on characters the font has.
 A project's own Chinese display faces (a brush script for the translation, a face picked from
 tools/font_sheet.py — 马善政, PingFang, 华文行楷…): every .ttf / .otf / .ttc in app/public/fonts/src/zh/, and each
 --extra file (#n: the face in a .ttc), is cut to the same characters plus printable ASCII and saved as
@@ -20,11 +23,13 @@ import argparse
 import io
 import json
 import re
+from bisect import bisect_left
 from pathlib import Path
 
 ROOT = Path.cwd()  # 项目根目录：脚本可以留在引擎里原地跑
 OUT = ROOT / "app" / "public" / "fonts"
 WEIGHTS = {"NotoSansSC": [300, 400, 500, 700, 900], "NotoSerifSC": [400, 600]}
+NEAR = 6
 
 
 def strings(x):
@@ -47,22 +52,34 @@ LITERAL = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\]
 
 
 
-def characters(gb2312):
-    """Every character (U+2000 and up) the video prints: the lyrics' and the string literals' of app/src; gb2312: that whole set too."""
+def gb2312():
+    """GB2312: the 6763 common characters and the full-width punctuation."""
+    chars = set()
+    for hi in range(0xA1, 0xF8):
+        for lo in range(0xA1, 0xFF):
+            try:
+                c = bytes([hi, lo]).decode("gb2312")
+            except UnicodeDecodeError:  # an unassigned code
+                continue
+            if ord(c) >= 0x2000:
+                chars.add(c)
+    return chars
+
+
+def characters(everything):
+    """Every character (U+2000 and up) the video prints: the lyrics' and the string literals' of app/src, each with its
+    neighbours; everything: all of GB2312 too."""
     lyrics = [ROOT / "data" / n for n in ("lyrics.json", "lyrics.approx.json", "lyrics.zh.json")]  # 纯音乐都没有：只用 app/src 里的中文
     texts = [s for p in lyrics if p.exists() for s in strings(json.loads(p.read_text(encoding="utf-8")))]
     for f in sorted((ROOT / "app" / "src").rglob("*.ts")):
         texts += [m for m in LITERAL.findall(f.read_text(encoding="utf-8")) if han(m)]
-    chars = {c for c in "".join(texts) if ord(c) >= 0x2000}
-    if gb2312:
-        for hi in range(0xA1, 0xF8):
-            for lo in range(0xA1, 0xFF):
-                try:
-                    c = bytes([hi, lo]).decode("gb2312")
-                except UnicodeDecodeError:  # an unassigned code
-                    continue
-                if ord(c) >= 0x2000:
-                    chars.add(c)
+    chars, common = {c for c in "".join(texts) if ord(c) >= 0x2000}, gb2312()
+    if everything:
+        return sorted(chars | common)
+    ideographs = sorted(c for c in common if "\u4e00" <= c <= "\u9fff")
+    for c in [c for c in chars if "\u4e00" <= c <= "\u9fff"]:
+        i = bisect_left(ideographs, c)
+        chars.update(ideographs[max(0, i - NEAR):i + NEAR + 1])
     return sorted(chars)
 
 
