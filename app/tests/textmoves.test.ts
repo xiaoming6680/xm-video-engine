@@ -69,7 +69,7 @@ test('形变连续：位移和拉伸没有跳（slam 的落下是有意的一跳
       prev = now;
     }
   }
-});
+}, 60000);                                   // 每 1/2400 秒查一次，算得多；电脑同时在渲染时要十来秒
 
 test('换字低频：字母一步步往回数、中途不回头，差一位的那一步停得最久', () => {
   const b = new TextBlock('mesmerizing', { family: 'InterTight@420', size: 100 });
