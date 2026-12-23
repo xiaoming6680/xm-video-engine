@@ -4,7 +4,7 @@
 //   4–6   亮底：step、type 带整行滑回来（slide）、转 90° 的词，中文各闪各的 flick；离场倒着删 untype
 //   6–8   巨型字上走一块镜片框 lens：框外实心、框里空心；小词轮流亮 swap
 //   8–10  收：小字、大留白，停留时偶尔跳一个字母 idle；离场烧掉 burn
-// 一个词混几种字体（library/kit/glyphs.ts 的 mix），旁边的小件在 library/kit/marks.ts，比主词晚一点、一件一件到。
+// 一个词混几种字体（engine/glyphs.ts 的 mix），旁边的小件在 engine/marks.ts，比主词晚一点、一件一件到。
 // 背景是一块程序生成的绸面，五个镜头是同一块绸子的不同位置和不同的光。
 import type * as THREE from 'three';
 import { Scene, type Cue, type Frame } from '../../engine/scene';
