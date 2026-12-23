@@ -1,4 +1,4 @@
-"""找外部程序（ffmpeg、ffprobe、bun），和用 ffprobe 读文件信息。只用标准库，哪个 Python 都能导入。
+"""找外部程序（ffmpeg、ffprobe、bun），编 AAC 的参数（AAC），和用 ffprobe 读文件信息。只用标准库，哪个 Python 都能导入。
 
   from ffmpeg_path import FFMPEG, FFPROBE, MediaError, cli, ffmpeg, probe, stream, rate, duration, find_bun
   duration("歌.flac")                              # 秒
@@ -60,6 +60,10 @@ def _find(name: str) -> str:
 
 FFMPEG = _find("ffmpeg")
 FFPROBE = _find("ffprobe")
+
+# 编 AAC 用这几个参数。关掉强度立体声（aac_is：高频只存一路，两个声道都用它）和噪声替代（aac_pns：高频的噪声不存，放的时候现造）：
+# 码率给到 320k 用不着它们省地方，开着的话响的歌编完真峰值会凭空涨 2–4 dB，关了只涨 0.7 dB 左右，和原声也更接近（两首歌实测信噪比高 8–11 dB）
+AAC = ["-c:a", "aac", "-aac_coder", "fast", "-aac_is", "0", "-aac_pns", "0"]
 
 
 def shared_dir() -> str | None:

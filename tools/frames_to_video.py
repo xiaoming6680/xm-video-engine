@@ -5,7 +5,7 @@
 
 文件名是歌曲帧号（歌曲秒 × fps，4 位数字），--frames 可以给多个目录：同一帧号用排在前面的那个。缺帧就报错，不补。
 --card：片头卡片（任意图片，比如按这支片设计的警告卡），淡入淡出，声音从卡片结束后才开始（检查音画时 check_video.py --lead 同一个秒数）。
-AAC 编码会让真峰值过冲：源文件很响时用 --af "volume=-6dB"，编码器固定 fast，比限幅器管用。
+AAC 编码会让真峰值过冲：要保住响度就不带 --audio 出片，再用 tools/master_audio.py 配原曲（自动压到 −1 dBTP）；只想整体压低就用 --af "volume=-6dB"。
 """
 import argparse
 import subprocess
@@ -17,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
 from frames import FFMPEG, cli, imread  # noqa: E402
+from ffmpeg_path import AAC  # noqa: E402
 
 
 def main():
@@ -63,7 +64,7 @@ def main():
             af.append(f"afade=t=out:st={a.t1 - a.t0 - a.fade_out:.3f}:d={a.fade_out}:curve=hsin")
         if a.card_secs:
             af.append(f"adelay={int(a.card_secs * 1000)}:all=1")
-        cmd += ["-af", ",".join(af), "-c:a", "aac", "-aac_coder", "fast", "-b:a", "320k"]
+        cmd += ["-af", ",".join(af), *AAC, "-b:a", "320k"]
     cmd += ["-c:v", "libx264", "-preset", a.preset, "-crf", a.crf, "-pix_fmt", "yuv420p", "-vf", vf, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", str(out)]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     n = 0
