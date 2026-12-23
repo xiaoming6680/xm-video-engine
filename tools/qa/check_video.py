@@ -42,7 +42,7 @@ def run(args: list[str]) -> str:
 
 
 def loudness(path: str) -> tuple[float, float]:
-    out = run([FFMPEG, "-hide_banner", "-nostats", "-i", path, "-af", "ebur128=peak=true", "-f", "null", "-"])
+    out = run([FFMPEG, "-hide_banner", "-nostats", "-i", path, "-map", "0:a:0", "-af", "ebur128=peak=true", "-f", "null", "-"])
     tail = out[out.rfind("Summary:"):]
     i = float(re.search(r"I:\s*(-?[\d.]+) LUFS", tail).group(1))
     tp = float(re.search(r"Peak:\s*(-?[\d.]+) dBFS", tail).group(1))
