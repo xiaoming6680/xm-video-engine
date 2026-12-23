@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import wave
 from pathlib import Path
 
@@ -314,6 +315,18 @@ class SelfcheckTest(unittest.TestCase):
         self.assertEqual(self.state(self.sc.motion_table, self.st)[0], "!!")              # one filled row (the empty one does not count), 3 segments
         (self.d / "docs/TREATMENT.md").write_text("# x\n\n" + head + "".join(row.format(i) for i in (1, 2, 3)), encoding="utf-8")
         self.assertEqual(self.state(self.sc.motion_table, self.st)[0], "OK")
+
+    def test_cuts_on_the_beat_are_enough(self):
+        """镜头表的片子没有另外登记动作：切点都在拍上就算过，不算问题。"""
+        (self.d / "app/scripts").mkdir(parents=True)
+        (self.d / "app/scripts/render.ts").write_text("", encoding="utf-8")
+        cut, hit = {"t": 4, "name": "cut → a"}, {"t": 5, "name": "落下"}
+        for cues, out, code, want, words in (([cut, cut], "", 0, "OK", "2 个切点、0 个登记的关键动作，都在拍上"), ([cut, hit], "5.0 beat +80ms !!", 1, "!!", "1 个离拍子超过一帧"), ([], "", 0, "OK", "没有可量的")):
+            (self.sc.OUT / "cues.json").write_text(json.dumps({"cues": cues}), encoding="utf-8")
+            with mock.patch.object(self.sc, "export", lambda *a: ""), mock.patch.object(self.sc, "run", lambda *a, code=code, out=out: (code, out)):
+                s, note = self.state(self.sc.cues, True, self.d / "v.mp4")
+            self.assertEqual(s, want)
+            self.assertIn(words, note)
 
     def test_candidates(self):
         s, note = self.state(self.sc.candidates, self.st)
