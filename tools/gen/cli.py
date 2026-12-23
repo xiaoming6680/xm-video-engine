@@ -187,7 +187,8 @@ class Run:
             blocks.append("\n".join([*rows, "- 提示词：", "", it.words(words, size=not it.w)]))
         file = self.file.relative_to(self.root) if self.file.is_relative_to(self.root) else self.file
         python = ["py", "-3"] if os.name == "nt" and shutil.which("py") else ["python"]
-        again = shlex.join([*python, Path(sys.argv[0]).as_posix(), *order, "--file", file.as_posix(), *(["--provider", provider] if provider else [])])
+        me = os.environ.get("MV_GEN") or shlex.join([*python, Path(sys.argv[0]).as_posix()])      # 从总命令进来的，写总命令那一条
+        again = me + " " + shlex.join([*order, "--file", file.as_posix(), *(["--provider", provider] if provider else [])])
         head = (f"下面 {len(order)} 项请你（Agent）用自带的生图工具逐张出，存到写明的路径（相对项目根目录 {self.root.as_posix()}），提示词照原文用。\n"
                 f"出完再跑一遍这个命令，会检查文件在不在、比例对不对、图坏没坏：\n\n  {again}\n")
         keys = [p.cfg["key_env"] for p in config.load(self.root)[0].values() if p.paid and "image" in p.cfg.get("kinds", ["image"])]

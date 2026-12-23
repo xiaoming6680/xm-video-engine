@@ -24,9 +24,9 @@ def script(root: Path, rel: str) -> str:
     return str(own if own.is_file() else ENGINE / rel)
 
 
-def sh(cmd: list, cwd: Path) -> int:
+def sh(cmd: list, cwd: Path, **env: str) -> int:
     try:
-        return subprocess.run([str(c) for c in cmd], cwd=cwd, env={**os.environ, "PYTHONUTF8": "1"}).returncode
+        return subprocess.run([str(c) for c in cmd], cwd=cwd, env={**os.environ, "PYTHONUTF8": "1", **env}).returncode
     except FileNotFoundError as e:
         print(f"跑不起来：{e}。先 doctor 看看缺什么")
         return 127
@@ -163,7 +163,7 @@ class Mv:
         return self.then(code, f"正式版在 {out}。封面、标题、发布文案按做片的人的要求来，CREDITS 写清用到的引擎、字体、素材和模型")
 
     def gen(self, a: list[str]) -> int:
-        code = sh([sys.executable, script(self.root, "tools/gen.py"), *a], self.root)
+        code = sh([sys.executable, script(self.root, "tools/gen.py"), *a], self.root, MV_GEN=f"{self.py} mv.py gen")
         if code == 0 and not any(x.startswith("--") and x not in ("--file", "--provider", "--jobs") for x in a):
             print(f"\n下一步：把图写进镜头表（{self.py} mv.py api actor 看立绘怎么放），再 look")
         return code
