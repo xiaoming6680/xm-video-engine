@@ -151,10 +151,12 @@ def _watch(p: Popen, reading: list, done: threading.Event) -> None:
             return
 
 
-def iter_frames(path, first: int = 0, last: int | None = None, size: tuple[int, int] | None = None, fmt: str = "rgb24", step: int = 1, pre: str = "") -> Iterator[np.ndarray]:
+def iter_frames(path, first: int = 0, last: int | None = None, size: tuple[int, int] | None = None, fmt: str = "rgb24", step: int = 1, pre: str = "",
+                log: list | None = None) -> Iterator[np.ndarray]:
     """第 first 帧到 last 帧（不含；省略就到片尾），一帧不漏，按顺序边解边给，uint8、可写。
     size = (宽, 高)，省略是原尺寸；fmt：rgb24、bgr24（给 cv2 用）、gray（BT.709 亮度，(h, w)）；
-    step：每几帧给一帧；pre：缩放之前先过一道 ffmpeg 滤镜。"""
+    step：每几帧给一帧；pre：缩放之前先过一道 ffmpeg 滤镜；
+    log：给个列表，解完把 ffmpeg 说的话一行行放进去（pre 用检测滤镜、要读它的结果时）。"""
     v = video(path)
     first = max(0, first)
     if last is not None and last <= first:
@@ -163,7 +165,7 @@ def iter_frames(path, first: int = 0, last: int | None = None, size: tuple[int, 
     shape = (h, w) if fmt == "gray" else (h, w, 3)
     n0 = 0 if v.seekable else first
     pick = [f"select=gte(n\\,{n0})*not(mod(n-{n0}\\,{step}))"] if n0 or step > 1 else []
-    cmd = [FFMPEG, "-hide_banner", "-v", "error", *v.seek(first), "-i", v.path, "-map", "0:v:0", "-fps_mode", "passthrough",
+    cmd = [FFMPEG, "-hide_banner", "-nostats", "-v", "error" if log is None else "info", *v.seek(first), "-i", v.path, "-map", "0:v:0", "-fps_mode", "passthrough",
            *(["-frames:v", str(-(-(last - first) // step))] if last is not None else []),
            "-vf", ",".join([*pick, *([pre] if pre else []), _filter(v, size, fmt)]), "-f", "rawvideo", "-pix_fmt", fmt, "-"]
     n, reading, done = int(np.prod(shape)), [0.0], threading.Event()
@@ -184,6 +186,9 @@ def iter_frames(path, first: int = 0, last: int | None = None, size: tuple[int, 
                 err.seek(0)
                 why = err.read().decode("utf-8", "replace").strip().splitlines()
                 raise MediaError(f"解不了 {path} 的画面：{why[-1] if why else 'ffmpeg 停住了或中途退出'}")
+            if log is not None:
+                err.seek(0)
+                log += err.read().decode("utf-8", "replace").splitlines()
         finally:
             done.set()
             p.stdout.close()

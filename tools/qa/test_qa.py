@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_video import av_offset, flash_report, transitions, phone_band_db, hit_report  # noqa: E402
-from frames import FFMPEG  # noqa: E402
+from frames import FFMPEG  # noqa: E402  （frames 顺带把 tools/ 加进了 sys.path）
 from seams import anchor, find_events  # noqa: E402
 
 
@@ -77,6 +77,74 @@ class FlashTest(unittest.TestCase):
         bad = flash_report(ys, self.fps)
         self.assertIn("左上", bad)
         self.assertNotIn("整帧", bad)
+
+
+    def test_every_change_is_listed(self):
+        """超限的地方列出是哪几帧、从多亮到多亮。"""
+        from check_video import flash_detail
+        ys = np.full((180, 9), 0.3)
+        ys[60:120, 0] = np.where(np.arange(60) // 6 % 2, 0.05, 0.6)       # 第 60–119 帧，左上角每 6 帧翻一次
+        out = flash_detail(ys, self.fps, 3)
+        self.assertEqual(len([x for x in out if "起一秒" in x]), 1)
+        self.assertRegex(out[0], r"^1\.\d\ds（第 \d+ 帧）起一秒：左上 [\d.]+ 次。左上：$")
+        self.assertIn("  第 60→66 帧 变暗 0.60→0.05", "\n".join(flash_detail(ys, self.fps)))
+        self.assertIn("还有", out[-1])
+
+
+class FrameScanTest(unittest.TestCase):
+    """framescan.py：一遍解码找出孤立跳帧、纯色帧、黑场。"""
+
+    def film(self, change) -> Path:
+        """2 秒 60 帧：有纹理的底慢慢移、一个白方块快速掠过；change(n, 画面) 再动手脚。"""
+        import encode
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        rng = np.random.default_rng(5)
+        big = np.kron(rng.integers(40, 200, (12, 40, 3)), np.ones((18, 18, 1))).astype(np.uint8)
+        with encode.writer(d / "v.mp4", (384, 216), 60, crf=14, preset="veryfast") as put:
+            for n in range(120):
+                im = big[:, n:n + 384].copy()
+                im[90:120, (n * 25) % 384:(n * 25) % 384 + 30] = 250
+                put(change(n, im))
+        return d / "v.mp4"
+
+    def test_one_bad_frame(self):
+        from framescan import scan
+
+        def change(n, im):
+            if n == 40:
+                im[:72] = 0                                               # 上面一条少画了一帧
+            if n in (70, 71):
+                im[:] = (0, 160, 0)                                       # 两帧全绿
+            return im
+        r = scan(self.film(change))
+        self.assertEqual([j.frame for j in r.jumps], [40])
+        self.assertEqual(set(r.jumps[0].where), {"左上", "上", "右上"})
+        self.assertAlmostEqual(r.jumps[0].t, 40 / 60, places=3)
+        self.assertEqual([(s.first, s.last, s.vivid) for s in r.solids], [(70, 71, True)])
+        self.assertLess(abs(r.solids[0].rgb[1] - 160) + r.solids[0].rgb[0], 6)
+
+    def test_strobe_cut_and_black_are_not_glitches(self):
+        """一直频闪、普通硬切、有意的黑场都不算出错的帧；黑场照旧报。"""
+        from framescan import scan
+
+        def change(n, im):
+            if 30 <= n < 50 and n % 2:
+                im = 255 - im
+            if n >= 80:
+                im = im[::-1].copy()
+            return im * 0 if 100 <= n < 110 else im
+        r = scan(self.film(change))
+        self.assertEqual(r.jumps, [])
+        self.assertEqual([s.vivid for s in r.solids], [False])
+        self.assertEqual([(round(a, 2), round(b, 2)) for a, b in r.black], [(1.67, 1.83)])
+
+    def test_hints_do_not_fail_the_check(self):
+        p = self.film(lambda n, im: im * 0 + np.uint8([200, 0, 0]) if n == 60 else im)
+        r = subprocess.run([sys.executable, str(Path(__file__).parent / "check_video.py"), str(p)], cwd=p.parent, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("1.000s 第 60 帧：整屏", r.stdout)
+        self.assertRegex(r.stdout, r"\[\?\?\] 纯色帧：有颜色的 1 段\n      1\.000s 第 60 帧：#[bc]\w0")
 
 
 class AVOffsetTest(unittest.TestCase):

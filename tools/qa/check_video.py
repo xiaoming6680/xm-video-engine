@@ -1,19 +1,22 @@
-"""成片技术检查：真峰值（防爆音）、空帧、闪光（3×3 分区）、音画偏移、色彩标签。
+"""成片技术检查：真峰值（防爆音）、空帧、闪光（3×3 分区）、孤立跳帧、纯色帧、音画偏移、色彩标签。
 docs/检查和评审.md「技术」。响度不设目标、不判对错（B 站、抖音不统一响度，压到 −14 LUFS 会比别的视频小），只列出来参考。
 
 用法：
-  python tools/qa/check_video.py out/final.mp4 [--song audio/song.wav --start 0] [--douyin out/wip/douyin_test.mp4] [--hits 12.4,31.0] [--no-flash]
+  python tools/qa/check_video.py out/final.mp4 [--song audio/song.wav --start 0] [--douyin out/wip/douyin_test.mp4] [--hits 12.4,31.0] [--no-flash] [--flash-all]
 
 - 闪光（默认就查，--no-flash 跳过）：画面分 3×3 区，每区按线性相对亮度 Y 找相反方向的成对变化（一次变化 ≥ 0.1，
   暗的一端 < 0.8，约等于 200 nit 显示器上 20 cd/m²、暗端 < 160 cd/m²），任一区任意 1 秒内超过 3 次闪烁（7 次变化）就列出来。超了要告诉做片的人，由他定要不要改画面、加警告卡。
-  整帧平均亮度只看得见大面积同时闪；局部大闪（半边画面一亮一暗）要分区才看得出
+  整帧平均亮度只看得见大面积同时闪；局部大闪（半边画面一亮一暗）要分区才看得出。
+  超了就逐次列出来：哪几个区、第几帧到第几帧、从多亮变到多亮，照着去改。一处最多列十次变化，--flash-all 全列
+- 孤立跳帧：只有一帧和前后都不一样、前后两帧自己又很像，多半是那一帧渲错了（少画一层、素材没读到）。有意做的单帧闪也会列出来，看一眼就行
+- 纯色帧：整屏只有一种颜色。绿、暗红、纯黄这类有颜色的多半是渲染失败；黑、白、灰常是有意的，只报有几段
 - 音画偏移：成片音轨和原曲（--song，从 --start 起）做互相关，差几个采样。AAC 编码有 1024–2048 采样的起始延迟，
   靠 MP4 的 edit list 抵消；混流丢了它，声音会整体晚 20–40 ms。默认用项目的 audio/song.wav 和 src/config.ts 的 VIDEO_START
 - --douyin 另外按抖音常见码率（1080p 约 6 Mbps）重编码一份，用来肉眼看暗部色带和糊块
 - --hits（成片秒）：重击（drop、撞击、高潮那一下）在手机外放上是不是全片最响的几下之一。手机喇叭只放得出约 350 Hz–9 kHz，
   能量全在低频的重击在手机上会输给一个密集的高音；按这个频段每 200 ms 一窗量响度，报每个重击在全片的排名百分位。
   只是提示，不影响退出码（MV 的混音是歌本身的；自己加音效的片子按它调）。做法参考 mg-styles-15 的 hitmax.py（MIT）
-色彩标签、真峰值、音画偏移、空帧任何一项不过时退出码为 1（闪光、重击只是提示）。片头有卡片时加 --lead 秒数，否则音画偏移会误报。
+色彩标签、真峰值、音画偏移、空帧任何一项不过时退出码为 1（闪光、跳帧、纯色帧、重击只是提示）。片头有卡片时加 --lead 秒数，否则音画偏移会误报。
 """
 import argparse
 import re
@@ -27,13 +30,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ffmpeg_path import FFMPEG, MediaError, cli, probe, stream  # noqa: E402
 from frames import iter_frames, video  # noqa: E402
+from framescan import REGION, Scan, luma_of, scan  # noqa: E402
 from project_config import video_start  # noqa: E402
 
 MAX_TP = -1.0                         # 真峰值上限（dBTP）：再高 AAC 编码后会爆音
 MAX_FLASH_PER_S = 3
 FLASH_DY, FLASH_DARK = 0.1, 0.8      # 一次变化的亮度差、暗端上限（线性相对亮度）
 MAX_AV_SAMPLES = 48                   # 音画偏移容差：1 ms（48 kHz）
-REGION = ["左上", "上", "右上", "左", "中", "右", "左下", "下", "右下"]
 
 
 def run(args: list[str]) -> str:
@@ -49,26 +52,19 @@ def loudness(path: str) -> tuple[float, float]:
     return i, tp
 
 
-def black_segments(path: str) -> list[tuple[float, float]]:
-    out = run([FFMPEG, "-hide_banner", "-nostats", "-i", path, "-vf", "blackdetect=d=0.04:pix_th=0.06", "-an", "-f", "null", "-"])
-    return [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", out)]
-
-
 # ---------------------------------------------------------------- 闪光
 def region_luma(path: str, gw: int = 3, gh: int = 3) -> tuple[np.ndarray, float]:
     """每帧每区的平均线性相对亮度 (n, gh*gw)，和帧率。"""
-    w, h = 32 * gw, 18 * gh
-    c = np.arange(256) / 255.0
-    lut = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).astype(np.float32)
-    out = []
-    for f in iter_frames(path, size=(w, h)):
-        y = lut[f] @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-        out.append(y.reshape(gh, h // gh, gw, w // gw).mean(axis=(1, 3)).ravel())
-    return np.stack(out), video(path).fps
+    return np.stack([luma_of(f, gw, gh) for f in iter_frames(path, size=(32 * gw, 18 * gh))]), video(path).fps
 
 
 def transitions(y: np.ndarray, dy: float = FLASH_DY, dark: float = FLASH_DARK) -> list[int]:
-    """亮度曲线的折返点（zigzag：反向超过 dy 才算一次折返）之间，变化 ≥ dy 且暗端 < dark 的每一次变化，返回结束帧号。"""
+    """每一次变化的结束帧号（算法见 changes）。"""
+    return [b for _, b in changes(y, dy, dark)]
+
+
+def changes(y: np.ndarray, dy: float = FLASH_DY, dark: float = FLASH_DARK) -> list[tuple[int, int]]:
+    """亮度曲线的折返点（zigzag：反向超过 dy 才算一次折返）之间，变化 ≥ dy 且暗端 < dark 的每一次变化：(从第几帧, 到第几帧)。"""
     piv, trend, lo, hi, ext = [], 0, 0, 0, 0
     for i in range(1, len(y)):
         if trend == 0:
@@ -93,7 +89,7 @@ def transitions(y: np.ndarray, dy: float = FLASH_DY, dark: float = FLASH_DARK) -
                 trend, ext = 1, i
     if trend:
         piv.append(ext)
-    return [b for a, b in zip(piv, piv[1:]) if abs(y[b] - y[a]) >= dy and min(y[a], y[b]) < dark]
+    return [(a, b) for a, b in zip(piv, piv[1:]) if abs(y[b] - y[a]) >= dy and min(y[a], y[b]) < dark]
 
 
 def flash_report(ys: np.ndarray, fps: float) -> dict[str, list[tuple[float, float]]]:
@@ -119,6 +115,40 @@ def flash_report(ys: np.ndarray, fps: float) -> dict[str, list[tuple[float, floa
                     merged.append((t, n))
             bad[name] = merged
     return bad
+
+
+def flash_detail(ys: np.ndarray, fps: float, most: int = 10) -> list[str]:
+    """超限的地方逐次列出来。同一秒里几个区一起超的并成一处，变化照最厉害的那个区列。"""
+    cols = {**{REGION[k]: ys[:, k] for k in range(ys.shape[1])}, "整帧": ys.mean(axis=1)}
+    spots: list[list] = []                                         # [起（秒）, {区: 次数}]
+    for t, name, n in sorted((t, name, n) for name, hits in flash_report(ys, fps).items() for t, n in hits):
+        if spots and t < spots[-1][0] + 1:
+            spots[-1][1][name] = max(n, spots[-1][1].get(name, 0))
+        else:
+            spots.append([t, {name: n}])
+    out = []
+    for t, who in spots:
+        worst = max(who, key=lambda k: (who[k], np.ptp(cols[k][round(t * fps):round((t + 1) * fps)])))
+        y, f0 = cols[worst], round(t * fps)
+        seen = [(a, b) for a, b in changes(y) if f0 <= b < f0 + round(fps)]
+        out.append(f"{t:.2f}s（第 {f0} 帧）起一秒：" + "，".join(f"{k} {who[k]:g} 次" for k in cols if k in who) + f"。{worst}：")
+        for a, b in seen[:most]:
+            out.append(f"  第 {a}→{b} 帧 {'变亮' if y[b] > y[a] else '变暗'} {y[a]:.2f}→{y[b]:.2f}")
+        if len(seen) > most:
+            out.append(f"  ……还有 {len(seen) - most} 次（--flash-all 全列）")
+    return out
+
+
+def frame_report(r: Scan) -> list[str]:
+    """孤立跳帧、纯色帧，一行一条，第一行是小结。都只是提示。"""
+    most = 20
+    jumps = sorted(r.jumps, key=lambda j: -j.size)[:most]
+    out = [f"[{'OK' if not r.jumps else '??'}] 孤立跳帧（只有一帧和前后都不一样）：{len(r.jumps)} 处" + (f"，列出跳得最厉害的 {most} 处" if len(r.jumps) > most else "")]
+    out += [f"      {j.t:.3f}s 第 {j.frame} 帧：{'整屏' if len(j.where) == len(REGION) else '、'.join(j.where)}，差 {j.size:.0f} 级" for j in sorted(jumps, key=lambda j: j.frame)]
+    odd, plain = [s for s in r.solids if s.vivid], [s for s in r.solids if not s.vivid]
+    out.append(f"[{'OK' if not odd else '??'}] 纯色帧：有颜色的 {len(odd)} 段" + (f"（黑、白、灰 {len(plain)} 段，没列）" if plain else ""))
+    out += [f"      {s.t:.3f}s 第 {s.first}{f'–{s.last}' if s.last > s.first else ''} 帧：#{'%02x%02x%02x' % s.rgb}" for s in odd[:most]]
+    return out
 
 
 # ---------------------------------------------------------------- 音画偏移
@@ -187,6 +217,7 @@ def main() -> None:
     ap.add_argument("--douyin", help="按抖音常见码率重编码一份到这个路径")
     ap.add_argument("--hits", help="重击时刻（成片秒，逗号分隔）：查手机频段上它们是不是全片最响的几下")
     ap.add_argument("--no-flash", action="store_true", help="不查闪光（3×3 分区）")
+    ap.add_argument("--flash-all", action="store_true", help="闪光超限的地方，每一次变化都列出来")
     a = ap.parse_args()
     bad = False
     root = Path.cwd()
@@ -226,16 +257,18 @@ def main() -> None:
     else:
         print("[--] 没有原曲（--song），跳过音画偏移")
 
-    segs = black_segments(a.video)
+    r = scan(a.video)
+    segs = r.black
     bad |= bool(segs)
     print(f"[{'OK' if not segs else '!!'}] 空帧 / 黑场：{len(segs)} 段" + "".join(f"\n      {s:.2f}–{e:.2f}s" for s, e in segs))
 
     if not a.no_flash:
-        ys, fps = region_luma(a.video)
-        fl = flash_report(ys, fps)
+        fl = flash_report(r.luma, r.fps)
         # 闪光只报告，不算不过：要不要改画面、加不加警告卡由做片的人定（比如片头加警告卡）
         print(f"[{'OK' if not fl else '!!'}] 闪光：3×3 分区，每区每秒 ≤ {MAX_FLASH_PER_S} 次" +
               "".join(f"\n      {name}：" + "，".join(f"{t:.1f}s 起 {n:g} 次/秒" for t, n in hits) for name, hits in fl.items()))
+        print("".join(f"      {x}\n" for x in flash_detail(r.luma, r.fps, 10**6 if a.flash_all else 10)), end="")
+    print("\n".join(frame_report(r)))
 
     if a.hits:
         from frames import decode_audio
