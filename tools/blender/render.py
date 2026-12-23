@@ -284,7 +284,7 @@ def render_all(S, shot, files, a):
 
 
 def main():
-    a = plan.parser(__doc__).parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
+    a = plan.parse(__doc__, sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
     P = lib.Project(lib.set_root(a.root))
     shots = load_shots(a.shots).SHOTS
     if a.list:

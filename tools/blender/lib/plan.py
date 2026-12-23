@@ -56,6 +56,18 @@ def parser(doc):
     return ap
 
 
+def parse(doc, argv):
+    """解析命令行。--static-<名字> 是镜头表自己读的开关（它的模块直接看 sys.argv），这里不认识，提一句就放过；别的写错了照样报错。"""
+    ap = parser(doc)
+    a, extra = ap.parse_known_args(argv)
+    own = [x for x in extra if x.startswith('--static-')]
+    if len(own) < len(extra):
+        ap.error(f'不认识的参数：{" ".join(x for x in extra if x not in own)}')
+    if own:
+        print(f'[注意] {" ".join(own)} 不是 render.py 的参数，忽略了（镜头表自己会从 sys.argv 读的话照样有效）', flush=True)
+    return a
+
+
 # ------------------------------------------------------------------ 镜头
 
 def read_shot(sid, raw, a):
