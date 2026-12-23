@@ -146,4 +146,6 @@ def main():
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):
+        _s.reconfigure(encoding="utf-8", errors="replace")      # Windows 的管道默认 GBK，Agent 读到的是乱码
     main()
