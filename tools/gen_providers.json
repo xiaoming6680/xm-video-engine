@@ -1,0 +1,147 @@
+{
+  "_说明": [
+    "tools/gen.py 自带的厂商预设。项目里要改、要加，写 assets/gen.json，不用动这里：",
+    "  {\"default\": \"ark\", \"providers\": {\"ark\": {\"model\": \"别的型号\"}, \"我的\": {\"like\": \"openai\", \"base_url\": \"https://…/v1\", \"key_env\": \"MY_KEY\"}}}",
+    "  同名的逐个字段盖掉这里的（写 null 是删掉这个字段），like 是照着另一家抄一份再改。密钥只放环境变量，这里和 assets/gen.json 都只写变量名。",
+    "字段：",
+    "  type          openai_images、http_task、comfyui、command、agent 五种之一",
+    "  kinds         能出什么：image、video、audio、model3d；不写是 image（agent 什么都行）",
+    "  key_env       密钥在哪个环境变量；auth 是请求头怎么写，不写就是 Authorization: Bearer {key}",
+    "  base_url      接口的根地址，可以用 {env:变量名}；headers 是另外要带的请求头",
+    "  model         型号；extra 是固定带上的字段（openai_images）",
+    "  size          尺寸：field 字段名、format 写法，min_pixels max_pixels min_side max_side multiple max_ratio 是范围，choices 是只用这几种，ratios 是 {ratio} 只取这几种",
+    "  refs          参考图：max 最多几张；field 放在哪个字段、each 每张怎么写；upload 用表单上传时的字段名；format 是 data_url（默认）或 base64；不写 refs 就是不收参考图",
+    "  with_refs     有参考图时盖掉上面的哪些设置（换型号、换路径、换工作流）",
+    "  transparent   透明底：写成 {字段: 值} 是有专门的参数；\"prompt\" 是在提示词里要；不写就是画在纯绿底上再自动抠",
+    "  result        结果在回来的 JSON 里的位置，按顺序找：data[].url 是 data 这个列表里每一项的 url",
+    "  timeout       秒。openai_images 是一次请求多久，http_task、comfyui 是从提交到出图一共多久；max_mb 是结果最多多大",
+    "  http_task     另外还有 submit、body（{prompt} {model} {w} {h} {size} {ratio} {ref} {refs} {seed} 会换成真的值；{\"$refs\": 模板} 按参考图展开）、id、poll、status、ok、fail、error、every；不写 poll 就是同步",
+    "  comfyui       另外还有 workflow（用「导出（API）」存的 JSON）、map（{\"prompt\": \"6.text\", \"w\": \"5.width\"}：节点号.输入名）、output（取哪个节点的结果）",
+    "  command       另外还有 argv、refs_argv（每张参考图加一组）、stdin；argv 里可以用 {out}，或者让它写进 {tmpdir}",
+    "  tell          用到这家时要说一句的话；doc 是官方文档；tested 是有没有真出过图",
+    "除了 codex（老命令一直这样用），都是照官方文档写的，没有真出过图：第一次用先出一张看看。文档核对于 2026-12-23。"
+  ],
+  "ark": {
+    "name": "火山方舟 Seedream", "type": "openai_images", "tested": false,
+    "doc": "https://docs.volcengine.com/docs/82379/1541523",
+    "base_url": "https://ark.cn-beijing.volces.com/api/v3", "key_env": "ARK_API_KEY", "model": "doubao-seedream-5-5-261028",
+    "size": {"min_pixels": 921600, "max_pixels": 8294400, "max_ratio": 16},
+    "refs": {"max": 10, "field": "image"},
+    "transparent": {"background": "transparent", "output_format": "png"},
+    "extra": {"output_format": "png", "watermark": false},
+    "tell": "默认会在右下角加「AI 生成」水印，这里关掉了；成片要按平台规定自己标明"
+  },
+  "qwen": {
+    "name": "阿里百炼 千问图像", "type": "openai_images", "tested": false,
+    "doc": "https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference",
+    "base_url": "https://{env:BAILIAN_WORKSPACE_ID}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", "key_env": "DASHSCOPE_API_KEY", "model": "qwen-image-2.1-pro",
+    "size": {"min_pixels": 262144, "max_pixels": 4194304, "max_ratio": 8},
+    "refs": {"max": 10, "field": "image"},
+    "transparent": "prompt"
+  },
+  "minimax": {
+    "name": "MiniMax H3 Image", "type": "openai_images", "tested": false,
+    "doc": "https://platform.minimax.cn/docs/api-reference/image-generation-h3-edits.md",
+    "base_url": "https://api.minimax.cn/v1", "key_env": "MINIMAX_API_KEY", "model": "MiniMax-H3-Image",
+    "size": {"min_pixels": 655360, "max_pixels": 20000000, "max_ratio": 3},
+    "refs": {"max": 16, "field": "images", "each": {"image_url": "{ref}"}},
+    "with_refs": {"path": "/images/edits"},
+    "extra": {"output_format": "png"}, "timeout": 660
+  },
+  "openai": {
+    "name": "OpenAI GPT Image", "type": "openai_images", "tested": false,
+    "doc": "https://developers.openai.com/api/reference/resources/images/methods/edit/",
+    "base_url": "https://api.openai.com/v1", "key_env": "OPENAI_API_KEY", "model": "gpt-image-2.6-sunburst",
+    "size": {"multiple": 16, "max_side": 3840, "min_pixels": 655360, "max_pixels": 8294400, "max_ratio": 3},
+    "refs": {"max": 16, "field": "images", "each": {"image_url": "{ref}"}},
+    "with_refs": {"path": "/images/edits"},
+    "transparent": {"background": "transparent", "output_format": "png"},
+    "extra": {"output_format": "png"}
+  },
+  "kling": {
+    "name": "可灵 Image 4.0", "type": "http_task", "tested": false,
+    "doc": "https://klingai.com/document-api/api/usage-guide/kling-image-4-0",
+    "base_url": "https://api-beijing.klingai.com", "key_env": "KLING_API_KEY",
+    "size": {"ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"]},
+    "refs": {"max": 10, "format": "base64"},
+    "submit": "{base_url}/image-generation/kling-4.0",
+    "body": {
+      "contents": [{"type": "prompt", "text": "{prompt}"}, {"$refs": {"type": "refer_image", "url": "{ref}", "id": "ref{i}"}}],
+      "settings": {"result_type": "single", "n": 1, "resolution": "2k", "aspect_ratio": "{ratio}"}
+    },
+    "id": "data.id", "poll": "{base_url}/tasks?task_ids={id}", "status": "data[].status", "ok": ["succeeded"], "fail": ["failed"],
+    "error": "data[].message", "result": ["data[].outputs[].url"], "every": 5,
+    "tell": "只能选比例，不能指定宽高；国际站把 base_url 换成 https://api-singapore.klingai.com。参考图用不带前缀的 base64，文档没写明，没试过"
+  },
+  "flux": {
+    "name": "FLUX 3.1 Image", "type": "http_task", "tested": false,
+    "doc": "https://docs.bfl.ml/flux_3_1/flux31_image_overview.md",
+    "base_url": "https://api.bfl.ai", "key_env": "BFL_API_KEY", "auth": {"x-key": "{key}"},
+    "size": {"min_pixels": 250000, "max_pixels": 16820000, "min_side": 177, "max_ratio": 8},
+    "refs": {"max": 10},
+    "submit": "{base_url}/v1/flux-3.1-image",
+    "body": {"prompt": "{prompt}", "images": "{refs}", "width": "{w}", "height": "{h}", "output_format": "png"},
+    "poll": "polling_url", "poll_hosts": ["bfl.ai"], "status": "status", "ok": ["Ready"],
+    "fail": ["Request Moderated", "Content Moderated", "Task not found", "Error"], "result": ["result.sample"], "every": 1.5
+  },
+  "siliconflow": {
+    "name": "硅基流动", "type": "openai_images", "tested": false,
+    "doc": "https://docs.siliconflow.cn/docs/api/images-generations-post",
+    "base_url": "https://api.siliconflow.cn/v1", "key_env": "SILICONFLOW_API_KEY", "model": "Qwen/Qwen-Image",
+    "headers": {"X-Enable-Watermark": "0"},
+    "size": {"field": "image_size", "need": true, "choices": ["1328x1328", "1664x928", "928x1664", "1472x1140", "1140x1472", "1584x1056", "1056x1584"]},
+    "refs": {"max": 3, "field": "images", "each": {"url": "{ref}"}},
+    "with_refs": {"model": "Qwen/Qwen-Image-Edit-2509", "size": null},
+    "result": ["images[].url"],
+    "tell": "默认会加「AI 生成」水印，这里关掉了；它的文档写明关掉以后，标注的义务在使用者"
+  },
+  "modelscope": {
+    "name": "魔搭", "type": "http_task", "tested": false,
+    "doc": "https://www.modelscope.cn/docs/model-service/API-Inference/intro",
+    "base_url": "https://api-inference.modelscope.cn", "key_env": "MODELSCOPE_API_TOKEN", "model": "Qwen/Qwen-Image",
+    "headers": {"X-ModelScope-Async-Mode": "true"}, "poll_headers": {"X-ModelScope-Task-Type": "image_generation"},
+    "size": {"min_side": 64, "max_side": 1664, "multiple": 16},
+    "refs": {"max": 3}, "with_refs": {"model": "Qwen/Qwen-Image-Edit-2511"},
+    "submit": "{base_url}/v1/images/generations",
+    "body": {"model": "{model}", "prompt": "{prompt}", "size": "{size}", "image_url": "{refs}"},
+    "id": "task_id", "poll": "{base_url}/v1/tasks/{id}", "status": "task_status", "ok": ["SUCCEED"], "fail": ["FAILED"],
+    "error": "errors.message", "result": ["output_images[]"], "every": 5,
+    "tell": "提示词要短于 2000 字；MODELSCOPE_API_TOKEN 填魔搭的访问令牌"
+  },
+  "zhipu": {
+    "name": "智谱 GLM-Image", "type": "openai_images", "tested": false,
+    "doc": "https://docs.bigmodel.cn/api-reference/模型-api/图像生成",
+    "base_url": "https://open.bigmodel.cn/api/paas/v4", "key_env": "ZAI_API_KEY", "model": "glm-image",
+    "size": {"multiple": 32, "min_side": 1024, "max_side": 2048, "max_pixels": 4194304},
+    "tell": "不收参考图；默认带水印，在它的后台签过免责声明后，才能在 assets/gen.json 里写 \"extra\": {\"watermark_enabled\": false}"
+  },
+  "minimax-video": {
+    "name": "MiniMax H3 视频", "type": "http_task", "kinds": ["video"], "tested": false,
+    "doc": "https://platform.minimax.cn/docs/api-reference/video-generation-v2-create.md",
+    "base_url": "https://api.minimax.cn", "key_env": "MINIMAX_API_KEY", "model": "MiniMax-H3",
+    "size": {"ratios": ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"], "need": true},
+    "refs": {"max": 2, "roles": ["first_frame", "last_frame"]},
+    "submit": "{base_url}/v2/video_generation",
+    "body": {
+      "model": "{model}", "resolution": "768P", "duration": 5, "ratio": "{ratio}",
+      "content": [{"type": "text", "text": "{prompt}"}, {"$refs": {"type": "image_url", "image_url": {"url": "{ref}"}, "role": "{role}"}}]
+    },
+    "with_refs": {"body": {"ratio": "adaptive"}},
+    "id": "task_id", "poll": "{base_url}/v2/query/video_generation/{id}", "status": "task.status", "ok": ["succeeded"], "fail": ["failed", "cancelled"],
+    "error": "task.error.message", "result": ["task.content.url"], "every": 10, "timeout": 3600,
+    "tell": "ref 第一张是首帧，第二张是尾帧；时长、清晰度写在这一项的 options 里：{\"duration\": 6, \"resolution\": \"2K\"}"
+  },
+  "comfyui": {
+    "name": "本机 ComfyUI", "type": "comfyui", "kinds": ["image", "video", "audio", "model3d"], "tested": false,
+    "doc": "https://docs.comfy.org/development/comfyui-server/comms_routes",
+    "base_url": "http://127.0.0.1:8188", "size": {"multiple": 8}, "timeout": 3600,
+    "tell": "用它要先在 assets/gen.json 里写 workflow 和 map；画图占显卡，别和整段渲染一起跑"
+  },
+  "codex": {
+    "name": "Codex 内置生图", "type": "command", "tested": true,
+    "doc": "https://learn.chatgpt.com/docs/image-generation",
+    "argv": ["codex", "exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "{prompt}"], "refs_argv": ["-i", "{ref}"],
+    "refs": {"max": 16}, "transparent": "prompt", "timeout": 1800
+  },
+  "agent": {"name": "正在用的 Agent 自己出", "type": "agent"}
+}
