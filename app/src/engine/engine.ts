@@ -188,6 +188,7 @@ export class Engine {
   private blit: FSPass;
   private xfade: FSPass;
   private accum: FSPass;
+  private average: FSPass;
   private lastT = -1;
   lastPost: PostParams = { ...DEFAULT_POST };
   /** 上一次 render() 里出错的地方（场景载不起来、渲染时报错……），一张图对应一份；空的 = 这一帧没问题。 */
@@ -220,6 +221,8 @@ export class Engine {
         bool ok = abs(c.r) <= 6e4 && abs(c.g) <= 6e4 && abs(c.b) <= 6e4 && abs(c.a) <= 6e4;
         fragColor = ok ? c : vec4(0.0);
       }`, { src: { value: null } }, { blending: THREE.CustomBlending, transparent: true });
+    // 和只渲一次的画面一样是不透明的：后面的效果（漏光、投影……）要看透明度，是 0 就当底下什么都没有
+    this.average = new FSPass(`uniform sampler2D src; uniform float k; void main(){ fragColor = vec4(texture(src, vUv).rgb * k, 1.0); }`, { src: { value: null }, k: { value: 1 } });
     this.persistPass = new FSPass(`uniform sampler2D a; uniform sampler2D b; uniform vec3 w;
       void main(){ fragColor = vec4(max(texture(a, vUv).rgb, texture(b, vUv).rgb * w), 1.0); }`, { a: { value: null }, b: { value: null }, w: { value: new THREE.Vector3() } });
     const am = this.accum.mat;
@@ -558,7 +561,8 @@ export class Engine {
         SUBFRAME.k = SUBFRAME.s = -1;
         SUBFRAME.frame = SUBFRAME.t = NaN;
       }
-      this.comp.draw(r, this.sumRT.texture, this.avgRT, { mode: 'replace', opacity: 1 / n, premult: false });
+      this.average.u.src!.value = this.sumRT.texture; this.average.u.k!.value = 1 / n;
+      this.average.render(r, this.avgRT);
       outTex = this.avgRT.texture;
       if (wordsOn) { const w = this.wordTargets(); this.comp.draw(r, w.sum.texture, w.avg, { mode: 'replace', opacity: 1 / n, premult: false }); words = w.avg.texture; }
     }

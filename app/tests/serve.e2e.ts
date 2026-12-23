@@ -94,7 +94,7 @@ async function cli(...cmd: string[]) {
   return { code: p.exitCode, text: o + e, ms: Math.round(performance.now() - t0) };
 }
 /** 用 shot.ts 拍这几个时刻。 */
-const shot = (times: string, query = SWAP) => cli('scripts/shot.ts', times, '--query', query, '--out', OUT);
+const shot = (times: string, query = SWAP, ...more: string[]) => cli('scripts/shot.ts', times, '--query', query, '--out', OUT, ...more);
 /** 图左上角的颜色（第一个像素不受 PNG 行滤波影响，解开压缩就是原值），显示值 0–255。 */
 function corner(t: number): [number, number, number] {
   const b = readFileSync(path.join(OUT, frameNames([t])[0]!)), idat: Buffer[] = [];
@@ -129,6 +129,9 @@ try {
   check('新建场景文件、写进时间线：直接能用', isColor(corner(12), [0.7, 0.3, 0]), corner(12));
   write(FRESH, scene(0.3)); r = await shot('12');
   check('再改这个新场景：也换上了', isColor(corner(12), [0.3, 0.3, 0]), corner(12));
+  // 漏光强度写 0，画面应当原样；它要看底下的透明度，子帧平均以后透明度丢了就会一片黑
+  write(TL, readFileSync(TL, 'utf8').replace('au.duration)]', "au.duration)].map((e) => (e.id === 'demo-c' ? { ...e, post: { picture: [{ type: 'lightLeak' as const, amount: 0 }] } } : e))"));
+  for (const n of ['1', '4']) { r = await shot('12', SWAP, '--samples', n); check(`画面效果过一遍，${n} 个子帧：颜色不变`, isColor(corner(12), [0.3, 0.3, 0]), corner(12)); }
   check('以上都没有刷整页', (await status()).loads === 1, await status());
 
   r = await shot('0.5,1.5,0.8');
