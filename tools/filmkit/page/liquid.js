@@ -74,8 +74,8 @@ export const current = () => opened;
  *   align   'center' | 'left' | 'right'：对着 anchor 的哪里
  * 返回 { close(), root }。同一时间只开一组；点外面、按 Esc 收回。
  */
-export function pour(anchor, items, { way = 'row', edge = anchor, align = 'center', label = '', closed = () => {} } = {}) {
-  if (opened) { const same = opened.anchor === anchor; opened.close(); if (same) return null; }
+export function pour(anchor, items, { way = 'row', edge = anchor, align = 'center', label = '', closed = () => {}, ghost = false } = {}) {
+  if (opened && !ghost) { const same = opened.anchor === anchor; opened.close(); if (same) return null; }
   const root = Object.assign(document.createElement('div'), { className: 'liquid' }), glass = document.createElement('div'), from = rectOf(anchor);
   root.setAttribute('role', 'group'); root.setAttribute('aria-label', label);
   const n = ++made, back = svg('<path class="shade"/>'), rim = svg(`<defs><linearGradient id="rim${n}" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset=".45" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".34"/></linearGradient><clipPath id="body${n}"><path/></clipPath></defs><g clip-path="url(#body${n})"><g class="tints"></g><path class="glow"/><path class="line" stroke="url(#rim${n})"/></g>`);
@@ -83,6 +83,7 @@ export function pour(anchor, items, { way = 'row', edge = anchor, align = 'cente
   const base = anchor.cloneNode(true);
   base.removeAttribute('id'); base.className += ' base'; base.setAttribute('aria-hidden', 'true'); base.tabIndex = -1; base.inert = true;
   root.append(back, glass, rim, base, ...items.map((i) => i.node));
+  if (ghost) { root.inert = true; root.style.cssText = 'opacity:.01;pointer-events:none'; }
   document.body.append(root);
 
   // 各自停在哪：先摆好量出大小
@@ -130,11 +131,13 @@ export function pour(anchor, items, { way = 'row', edge = anchor, align = 'cente
     draw();
     frame = done ? 0 : requestAnimationFrame(run);
   };
-  const finish = () => { cancelAnimationFrame(frame); root.remove(); anchor.style.visibility = ''; };
+  const finish = () => { cancelAnimationFrame(frame); root.remove(); if (!ghost) anchor.style.visibility = ''; };
   const close = () => {
     if (leaving) return;
-    leaving = true; opened = null; age = 0;
-    root.classList.add('leaving'); anchor.removeAttribute('aria-expanded');
+    leaving = true; age = 0;
+    root.classList.add('leaving');
+    if (ghost) { finish(); return; }
+    opened = null; anchor.removeAttribute('aria-expanded');
     removeEventListener('pointerdown', outside, true); removeEventListener('keydown', keys, true); removeEventListener('resize', close);
     if (root.contains(document.activeElement)) document.activeElement.blur();
     closed();
@@ -144,9 +147,15 @@ export function pour(anchor, items, { way = 'row', edge = anchor, align = 'cente
   };
   const outside = (e) => { if (!root.contains(e.target) || e.target === root) { if (anchor.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } close(); } };
   const keys = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
-  addEventListener('pointerdown', outside, true); addEventListener('keydown', keys, true); addEventListener('resize', close);
-  anchor.style.visibility = 'hidden'; anchor.setAttribute('aria-expanded', 'true');
+  if (!ghost) {
+    addEventListener('pointerdown', outside, true); addEventListener('keydown', keys, true); addEventListener('resize', close);
+    anchor.style.visibility = 'hidden'; anchor.setAttribute('aria-expanded', 'true');
+  }
   Object.assign(base.style, { left: `${from.x - from.w / 2}px`, top: `${from.y - from.h / 2}px`, width: `${from.w}px`, height: `${from.h}px` });
   if (calm()) { for (const d of drops) { d.gone = true; d.aim(d.to, IN); for (const k of 'xywh') d.s[k].settle(); d.step(0); } draw(); } else { for (const d of drops) d.step(0); draw(); frame = requestAnimationFrame(run); }
-  return (opened = { close, root, anchor });
+  const me = { close, root, anchor };
+  if (!ghost) opened = me;
+  return me;
 }
+/** 预热：玻璃、渐变描边、带模糊的字，浏览器第一次画时显卡要现编，会卡一两百毫秒。页面闲下来先把一组水滴几乎透明地跑一遍，真点的时候就顺了。 */
+export function warm(anchor, items, o) { if (calm()) return; const g = pour(anchor, items, { ...o, ghost: true }); setTimeout(g.close, 500); }

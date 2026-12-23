@@ -2,7 +2,7 @@
 // 动效的规矩：播放、认可、写意见、切版本这些常用的即时生效，不加动画；只有子选项展开、内容增减才动，而且随时能打断。
 import { data, flush, newId, setComment, setOverall, setPick, setTarget, start, submit, watch } from './data.js';
 import { icon } from './icons.js';
-import { current, pour } from './liquid.js';
+import { current, pour, warm } from './liquid.js';
 import { Player } from './player.js';
 import { Timeline } from './timeline.js';
 
@@ -522,6 +522,10 @@ try {
     if (S.versions.length > 1) player.against(S.versions.at(-2));
   }
   render();
+  requestIdleCallback(() => {
+    warm($('rate'), rates.map((r) => choice(`${r}×`, r === 1, () => {})), { edge: $('deck') });
+    warm($('finish'), [{ node: Object.assign(make('textarea', 'field'), { placeholder: '整片' }) }, { node: make('button', 'big', '提交'), tint: 'var(--blue)' }, { node: make('button', 'big', '仅提交') }], { way: 'stack' });
+  }, { timeout: 1500 });
 } catch (e) { $('empty').hidden = false; $('empty').textContent = `无法载入：${e.message}`; console.error(e); }
 addEventListener('pagehide', () => flush());
 if (new URLSearchParams(location.search).has('test')) Object.assign(window, { ui, player, line, data, todo, status });      // 自动测试要看里面
