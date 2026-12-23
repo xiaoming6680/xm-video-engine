@@ -93,11 +93,11 @@ const glsl = {
       fragColor = vec4(mix(x.rgb, col * max(x.a, 0.0), a * amt), x.a); }`,
   // 玻璃裂纹：从撞击点放射，再被几道折线切断；每块碎片错开一点、明暗不同
   crack: `${AIR} uniform vec2 c; uniform float amt, seed;
-    void main() { vec4 R = rectLP(); float k0 = R.z / 960.0; vec2 d = (fragLP() - c) / k0; float r = length(d), a = atan(d.y, d.x) / 6.2831853 + 0.5, best = 99.0, id = 0.0; const float n = 8.0;
+    void main() { vec4 R = rectLP(); float k0 = R.z / 960.0; vec2 d = (fragLP() - c) / k0; float r = length(d), a = fract(atan(d.y, d.x) / 6.2831853 + 0.5 + 0.007 * (ns(d * 0.024 + seed * 3.0) - 0.5) + 0.0011 * (ns(d * 0.13 + seed) - 0.5)), best = 99.0, id = 0.0; const float n = 8.0;
       for (float i = 0.0; i < n; i++) { float e = (i + 0.8 * hash12(vec2(i, 4.0 + seed))) / n, g = abs(a - e); g = min(g, 1.0 - g); if (g < 0.24) best = min(best, mix(99.0, sin(g * 6.2831853) * r, step(0.12, hash12(vec2(i, 9.0 + seed))))); if (a >= e) id = i + 1.0; }
       float mid = (id + 0.3) / n * 6.2831853, ring = 0.0;
       for (float j = 0.0; j < 3.0; j++) { float q = r * cos(a * 6.2831853 - mid) - (150.0 + 170.0 * j) * (0.62 + 0.76 * hash12(vec2(id, j + 7.0 + seed))); if (q > 0.0) ring = j + 1.0; best = min(best, mix(99.0, abs(q), step(0.5, hash12(vec2(id + j * 3.0, 11.0 + seed))))); }
-      vec2 h = vec2(id, ring + 21.0 + seed); float line = (smoothstep(0.85, 0.15, best) * 0.9 + 0.1 * smoothstep(6.0, 0.0, best)) * (0.35 + 0.65 * hash12(h + 5.0));
+      vec2 h = vec2(id, ring + 21.0 + seed); float line = (smoothstep(0.35 + 0.75 * ns(d * 0.05 + 9.0), 0.1, best) * 0.9 + 0.1 * smoothstep(6.0, 0.0, best)) * (0.35 + 0.65 * hash12(h + 5.0));
       vec2 move = (vec2(hash12(h), hash12(h + 3.0)) - 0.5) * 15.0 * smoothstep(40.0, 300.0, r) * k0; vec4 x = sampLP(fragLP() + move * amt);
       fragColor = vec4(x.rgb * (1.0 + (hash12(h + 8.0) - 0.5) * 0.26 * amt) + vec3(1.0, 0.9, 0.88) * line * amt * 1.1 * max(x.a, 0.0), x.a); }`,
 };
