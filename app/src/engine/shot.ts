@@ -8,7 +8,7 @@
 //       back: '/assets/blender/hall',                                       // 图片、Blender 渲的镜头、抽好的视频帧，或者自己画的图层
 //       subject: { art: '/assets/cut/hero.png', height: 900, at: [960, 1060] },
 //       front: [{ depth: 0.4, texture: …, opacity: 0.8 }],                  // 离镜头近的东西，自动虚掉
-//       words: drawWords((c, t, g) => { … }),                               // 字层：画面糊掉、散掉时它照样利落
+//       words: [{ text: 'NIGHT', at: [120, 860], size: 150, move: 'scatter' }],   // 字层：画面糊掉、散掉时它照样利落
 //       camera: { push: 0.12 }, enter: 'flash', leave: 'dots',
 //     },
 //   ]);
@@ -23,7 +23,7 @@
 //             tools/blender/render.py 渲的镜头目录（有 frames.json）、tools/footage.py 抽的帧目录（有 meta.json）原样铺满，用它自己的机位
 //   subject   立绘或道具，一个或几个：Actor 的参数（art、eyes、shut、strands）加摆法（height、at、anchor、wind、ground……），见 actor.ts
 //   front     前景图层。depth 小于 1 的按 focus 虚掉
-//   words     字层的图层，或者 drawWords((c, t, g) => 直接画)。wordsLead / wordsLinger：字比画面早到、晚走几秒。画出来的字一帧画一次，
+//   words     一行一段字（rows.ts：内容或歌词行号、位置、字体、动法），也可以混着放图层，或者 drawWords((c, t, g) => 自己画)。wordsLead / wordsLinger：字比画面早到、晚走几秒。画出来的字一帧画一次，
 //             整层移动有拖影、字自己动没有；要飞得很快的大字带拖影，给那一层 cache: false
 //   mood      情境（moods.ts）；light、look、air、grain、pulse 改其中几项
 //   camera    { push 推近多少（0.12 = 走完放大约 12%）, pan [x, y] 横移 px, roll 度, hand 手持晃动 0–1, ease 曲线 }，或 (t) => 摄像机
@@ -37,7 +37,7 @@
 //   cues      登记卡点（scene.ts 的 Cue），时间用镜头自己的秒
 //
 // g（ShotKit）：start / end / dur、audio、lyrics、hit('kick', t) 这一刻的鼓点强弱、sung(行号) 一行歌词逐词的时间（镜头自己的秒）、
-//   image(路径, 图层属性)、plates(目录, 每组灯的亮度)、footage(目录)、three(…)。
+//   lyricRows(样式) 这个镜头里唱到的每一行、image(路径, 图层属性)、plates(目录, 每组灯的亮度)、footage(目录)。
 import * as THREE from 'three';
 import { Actor, type ActorLight, type ActorOptions, type ActorPlace } from './actor';
 import type { AudioData } from './audio';
@@ -51,6 +51,7 @@ import type { Lyrics } from './lyrics';
 import { airEffects, mixMood, type Air, type Mood, type MoodName } from './moods';
 import { loadFootage, loadPlateSet, type Gains } from './plate';
 import { Pyramid } from './pyramid';
+import { isRow, rowsPainter, type TextRow } from './rows';
 import { Scene, type Cue, type Frame, type PostOverrides, type SceneCtx } from './scene';
 import { defaultZoom, type Camera } from './space';
 import { ease, fbm1, shutterT } from './util';
@@ -59,6 +60,7 @@ import { ease, fbm1, shutterT } from './util';
 export type ShotLayer = Layer & { depth?: number };
 export interface Move { push?: number; pan?: readonly [number, number]; roll?: number; hand?: number; ease?: keyof typeof ease }
 export type Subject = ActorOptions & Omit<ActorPlace, 'light'> & { light?: Prop<Partial<ActorLight>> };
+type Words = ShotLayer | TextRow;
 type OneOf<T> = T | ((g: ShotKit) => T | Promise<T>);
 
 export interface Shot {
@@ -69,7 +71,7 @@ export interface Shot {
   back?: OneOf<string | ShotLayer | readonly ShotLayer[] | null>;
   subject?: OneOf<Subject | readonly Subject[] | null>;
   front?: OneOf<ShotLayer | readonly ShotLayer[] | null>;
-  words?: OneOf<ShotLayer | readonly ShotLayer[] | null> | WordsDraw;
+  words?: OneOf<Words | readonly Words[] | null> | WordsDraw;
   wordsLead?: number;
   wordsLinger?: number;
   camera?: Move | ((t: number) => Camera);
@@ -130,6 +132,9 @@ export class ShotKit {
   hit(kind: string, t: number, halfLife = 0.11) { return this.audio.hit(kind, shutterT(t, 0) + this.start, halfLife); }
   /** 第 n 行歌词逐词的起止，换成镜头自己的秒；交给 textmoves 的 sung()。 */
   line(n: number) { return (this.lyrics.lines[n]?.words ?? []).map((w) => ({ ...w, start: w.start - this.start, end: w.end - this.start })); }
+
+  /** 这个镜头里唱到的每一行歌词，样式都照 row（位置、字号、动法……）；同时有翻译要再列一遍 { translated: true }。 */
+  lyricRows(row: Omit<TextRow, 'text' | 'lyric'>): TextRow[] { return this.lyrics.lines.filter((l) => l.end > this.start && l.start < this.end).map((l) => ({ ...row, lyric: l.i })); }
 
   /** 一张图铺满整幅（裁掉多余的），四边多留一点，摄像机动了不露边。more 是图层属性，默认放在 depth 3。 */
   async image(url: string, more: ShotLayer & { bleed?: number } = {}): Promise<ShotLayer> {
@@ -264,7 +269,10 @@ export class WordsScene extends Scene {
   private comp = new Comp(this.ctx, { bg: null, start: this.shot.from, camera: (t) => (typeof this.shot.camera === 'function' ? this.shot.camera(t) : moveCamera(this.shot.camera ?? {}, t, this.g.dur)) });
   override async init() {
     const w = this.shot.words, draw = w && typeof w === 'object' && 'drawWords' in w ? (w as WordsDraw).drawWords : null;
-    const layers = draw ? [{ name: 'words', draw: (c: CanvasRenderingContext2D, t: number) => draw(c, t, this.g) }] : list(await run(w as OneOf<ShotLayer | readonly ShotLayer[] | null>, this.g));
+    const items: readonly Words[] = draw ? [{ name: 'words', draw: (c, t) => draw(c, t, this.g) }] : list(await run(w as OneOf<Words | readonly Words[] | null>, this.g));
+    // 一行一段的字合到一张画布上画，别的图层照原来的先后
+    const rows = items.filter(isRow), layers: ShotLayer[] = items.filter((x): x is ShotLayer => !isRow(x));
+    if (rows.length) layers.push({ name: 'words', draw: rowsPainter(rows, this.ctx.lyrics, this.shot.from) });
     // 字一帧画一次：重画、上传一张整幅画布很贵。要字自己带拖影（飞得很快的大字）给那一层 cache: false
     this.comp.layers = layers.map((l) => deep(l.draw && l.cache === undefined ? { cache: 'frame', ...l } : l));
   }
