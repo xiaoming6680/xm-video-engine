@@ -3,7 +3,7 @@
 // engine.ts 的载入部分、engine/framewatch.ts、engine/sweep.ts、vite.config.ts 的 hotScenes 就跑：
 //   cd app && bun tests/serve.e2e.ts                               用显卡
 //   cd app && bun tests/serve.e2e.ts --angle swiftshader --software  不碰显卡，慢一些
-// 要用引擎自带的时间线（条目 demo-a、demo-b）。过程中会临时改 src/ 里的 timeline.ts、grade.json、tracks.json，建几个临时场景文件，结束时都还原。
+// 过程中会临时改 src/ 里的 timeline.ts（换成下面这份，不管项目自己的时间线是什么样）、grade.json、tracks.json，建几个临时场景文件，结束时都还原。
 import { chromium } from 'playwright-core';
 import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -23,6 +23,17 @@ export default class extends Scene {
     if (f.t >= 1 && f.t < 2) throw new Error('故意的');
     clearRT(this.ctx.renderer, out, [${red}, GREEN, kfe(f.t, 'blue', [[0, 0]])]);
   }
+}
+`;
+const timeline = `import type { TimelineEntry } from './engine/engine';
+import type { SceneClass } from './engine/scene';
+import type { Lyrics } from './engine/lyrics';
+import type { AudioData } from './engine/audio';
+const modules = import.meta.glob<{ default: SceneClass }>('./scenes/*.ts');
+const E = (id: string, file: string, start: number, end: number): TimelineEntry => ({ id, load: () => modules['./scenes/' + file + '.ts']!(), start, end });
+export function makeTimeline(_ly: Lyrics, au: AudioData): TimelineEntry[] {
+  const b3 = au.timeOfBar(3), b5 = au.timeOfBar(5);
+  return [E('demo-a', '_e2e', 0, b3), E('demo-b', '_e2e', b3, b5), E('demo-c', '_e2e', b5, au.duration)];
 }
 `;
 /** 每一样毛病都有的场景：左边出去的字（载入时画好的画布）、图层裁掉的字、贴边的、缺的字、右边出去的主体；出血的、飞着的、透明的不该报。 */
@@ -60,7 +71,7 @@ export default class extends Scene {
 }
 `;
 const write = (f: string, text: string) => writeFileSync(f, text, 'utf8');
-write(PART, 'export const GREEN = 0;\n'); write(SCENE, scene(0.2));
+write(PART, 'export const GREEN = 0;\n'); write(SCENE, scene(0.2)); write(TL, timeline);
 write(CHILD, "import Base from './_e2e';\nexport default class extends Base {}\n");
 
 const SWAP = 'swap=demo-a:_e2e,demo-b:_e2e_child';
@@ -112,9 +123,9 @@ try {
   check('改 tracks.json：下一张就用新的关键帧', isColor(corner(0.5), [0.6, 0.3, 0.5]), corner(0.5));
   writeFileSync(TRACKS, keep.get(TRACKS)!);
   const end = (await status()).timeline[0]!.end;
-  write(TL, keep.get(TL)!.toString('utf8').replace("E('demo-a', 'demo', 0, b3)", "E('demo-a', 'demo', 0, b3 - 1)").replace("E('demo-b', 'demo', b3,", "E('demo-b', 'demo', b3 - 1,")); r = await shot('0.5');
+  write(TL, timeline.replace('0, b3)', '0, b3 - 1)').replace("'_e2e', b3, b5", "'_e2e', b3 - 1, b5")); r = await shot('0.5');
   check('改 timeline.ts：换上新的时间线', Math.abs((await status()).timeline[0]!.end - (end - 1)) < 1e-6 && isColor(corner(0.5), [0.6, 0.3, 0]), await status());
-  write(FRESH, scene(0.7)); write(TL, readFileSync(TL, 'utf8').replace("E('demo-3d', 'demo3d',", "E('demo-3d', '_e2e_fresh',")); r = await shot('12');
+  write(FRESH, scene(0.7)); write(TL, readFileSync(TL, 'utf8').replace("E('demo-c', '_e2e',", "E('demo-c', '_e2e_fresh',")); r = await shot('12');
   check('新建场景文件、写进时间线：直接能用', isColor(corner(12), [0.7, 0.3, 0]), corner(12));
   write(FRESH, scene(0.3)); r = await shot('12');
   check('再改这个新场景：也换上了', isColor(corner(12), [0.3, 0.3, 0]), corner(12));
