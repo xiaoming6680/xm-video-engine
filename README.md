@@ -164,13 +164,13 @@ flowchart LR
     hear -- 你听一遍 --> shots[镜头表<br/>shots.ts]
     art([立绘、图片]) --> shots
     blender([Blender 镜头<br/>实拍素材]) --> shots
-    shots --> light[画面<br/>打光、空气、后景<br/>成像、运动模糊]
+    shots --> light[画面<br/>打光、空气<br/>成像、运动模糊]
     shots --> type[字<br/>单独一路]
     light --> film(你审片)
     type --> film
     film -- 意见 --> shots
-    film -- 都认可 --> out([自检、成片<br/>1080p60])
-    out ~~~ pad[" "]
+    film -- 都认可，自检 --> out([成片])
+    out ~~~ pad["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]
     classDef a fill:#0d0d10,stroke:#c4501b,color:#f4f1ee
     classDef b fill:#4a1f0c,stroke:#ff7a3c,color:#fff
     classDef c fill:#ff7a3c,stroke:#ff7a3c,color:#0d0d10
