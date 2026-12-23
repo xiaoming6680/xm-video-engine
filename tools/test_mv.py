@@ -4,6 +4,7 @@
 """
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -17,6 +18,7 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parent
 ENGINE = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
+from filmkit import song  # noqa: E402
 from mv import api, commands, doctor, entry, project  # noqa: E402
 
 
@@ -59,8 +61,8 @@ class Next(unittest.TestCase):
         self.write("data/audio.json", "{坏的")
         self.assertEqual(self.step(), "分析歌")
         self.write("data/audio.json", '{"bpm": 120, "duration": 90, "sections": []}')
-        self.assertEqual(self.step(), "确认片")
-        self.write("out/check/beatcheck.mp4")
+        self.assertEqual(self.step(), "听歌确认")
+        self.write("data/listen.json", json.dumps({"stamp": song.stamp({"bpm": 120, "sections": []})}))
         self.assertEqual(self.step(), "方向")
         self.write("docs/TREATMENT.md", "# 片\n\n要冷一点")
         self.assertEqual(self.step(), "镜头表")
@@ -73,6 +75,12 @@ class Next(unittest.TestCase):
             self.write("out/一幕.mp4", age=30)
             self.assertEqual(self.step(), "整支样片")       # 只有几秒，不算整支
             self.write("out/v1.mp4", age=20)
+            self.assertEqual(self.step(), "审片")
+            film = {"segments": [{"id": "s01"}, {"id": "s02"}], "picks": {"s01": {"pick": "v1", "locked": True}}}
+            self.write("film/film.json", json.dumps(film))
+            self.assertEqual(self.step(), "审片")
+            self.assertIn("1 / 2 段", out(project.run, self.root, "py")[1])
+            self.write("film/film.json", json.dumps(film | {"picks": {k: {"pick": "v1", "locked": True} for k in ("s01", "s02")}}))
             self.assertEqual(self.step(), "自检")
             self.write("out/qa/自检.md", age=10)
             self.assertEqual(self.step(), "正式版")
@@ -80,6 +88,15 @@ class Next(unittest.TestCase):
             self.assertEqual(self.step(), "完")
             self.write("out/v2.mp4")                       # 又出了一版，旧的自检和正式版不算数
             self.assertEqual(self.step(), "自检")
+
+    def test_new_analysis_asks_again(self):
+        """重新分析过，之前的确认不算数。渲过确认片也算听过。"""
+        self.write("audio/a.flac")
+        self.write("data/audio.json", '{"bpm": 121, "duration": 90, "sections": []}', age=20)
+        self.write("data/listen.json", json.dumps({"stamp": song.stamp({"bpm": 120, "sections": []})}))
+        self.assertEqual(self.step(), "听歌确认")
+        self.write("out/check/beatcheck.mp4")
+        self.assertEqual(self.step(), "方向")
 
     def test_flow_for_people(self):
         """流程表：六步都在，指着正在做的那步；没建项目也能贴。"""

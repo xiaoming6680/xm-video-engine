@@ -132,7 +132,7 @@ def main():
     summary()
     if fails:
         print("没成功的步骤：" + "、".join(fails) + "（其他步骤的结果可以照常用）")
-    print("先让人确认分析对不对，再往下做：python mv.py listen 出确认片（拍子、小节、段落，有歌词再加一支歌词的）")
+    print("先让人确认分析对不对，再往下做：python mv.py listen 开听歌确认页（段落是自动分的，名字是猜的，人在页面上改）")
 
 
 if __name__ == "__main__":

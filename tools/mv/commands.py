@@ -109,10 +109,12 @@ class Mv:
         if lack := doctor.missing(doctor.SONG):
             print(f"分析歌还缺这些 Python 包：{'、'.join(lack)}。装：\n  {subprocess.list2cmdline([sys.executable, '-m', 'pip', 'install', *lack])}\n（国内网络加 -i {doctor.PIP_CN}；有 NVIDIA 显卡先按 requirements.txt 里的说明装 CUDA 版 torch，快很多）")
             return 1
-        return self.then(sh([sys.executable, script(self.root, "analysis/run.py"), src, *a], self.root), f"{self.py} mv.py listen 出确认片，让人听一遍拍子对不对")
+        return self.then(sh([sys.executable, script(self.root, "analysis/run.py"), src, *a], self.root), f"{self.py} mv.py listen 开听歌确认页，把链接给人，让人放着歌核对一遍")
 
     def listen(self, a: list[str]) -> int:
-        """确认片：拍子、段落一支，有歌词再加一支。"""
+        """听歌确认页，等人点了确认才结束。--film 渲成视频：人不在这台电脑前，发过去听；拍子、段落一支，有歌词再加一支。"""
+        if not flag(a, "--film"):
+            return self._ask("listen", a, f"{self.py} mv.py next")
         code = self.app("scripts/render.ts", "beatcheck", *a)
         if code == 0 and (self.root / "data/lyrics.json").is_file():
             code = sh([sys.executable, script(self.root, "tools/lyric_check.py")], self.root)
@@ -169,6 +171,17 @@ class Mv:
             print(f"\n下一步：把图写进镜头表（{self.py} mv.py api actor 看立绘怎么放），再 look")
         return code
 
+    def _ask(self, what: str, a: list[str], after: str) -> int:
+        """开一个页面给人，等人在页面上点完。人还没点完（只开页面、等满了）不算没成功。"""
+        shown = "--no-wait" in a
+        code = sh([sys.executable, script(self.root, "tools/film.py"), what, *a], self.root)
+        if code == 0 and shown:
+            print(f"\n下一步：等对方在对话里说看完了，再敲 {self.py} mv.py {'film feedback 读意见' if what == 'review' else 'next'}")
+        return code if shown or code == 3 else self.then(code, after)
+
+    def review(self, a: list[str]) -> int:
+        return self._ask("review", a, f"照意见改，只动点到的地方；没有要改的就 {self.py} mv.py next")
+
     def film(self, a: list[str]) -> int:
         return sh([sys.executable, script(self.root, "tools/film.py"), *(a or ["status"])], self.root)
 
@@ -176,7 +189,7 @@ class Mv:
         return api.run(self.root, a[0] if a else None, self.py)
 
 
-ALIAS = {"status": "next", "plan": "flow", "steps": "flow", "init": "new", "analyze": "song", "preview": "serve", "beatcheck": "listen", "export": "render", "help": "api"}
+ALIAS = {"status": "next", "plan": "flow", "steps": "flow", "init": "new", "analyze": "song", "preview": "serve", "beatcheck": "listen", "feedback": "review", "export": "render", "help": "api"}
 
 
 def run(argv: list[str], usage: str) -> int:
@@ -196,4 +209,4 @@ def run(argv: list[str], usage: str) -> int:
     return f(argv[1:])
 
 
-COMMANDS = ("doctor", "new", "flow", "next", "song", "listen", "serve", "look", "render", "check", "deliver", "gen", "film", "api")
+COMMANDS = ("doctor", "new", "flow", "next", "song", "listen", "serve", "look", "render", "review", "check", "deliver", "gen", "film", "api")

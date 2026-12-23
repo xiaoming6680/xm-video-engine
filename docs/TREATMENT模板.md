@@ -44,7 +44,7 @@
 
 ## 版本
 
-版本、选择和锁定在 `film/film.json`（`tools/film.py status`）。
+版本、意见和认可的段落在 `film/film.json`（`mv.py film status`）。
 
 ## 交付
 

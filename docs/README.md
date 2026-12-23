@@ -65,7 +65,7 @@
 |---|---|
 | 建项目 | `mv.py new <目录> --song 歌.flac`。要改分析脚本、工具本身时再用 `tools/new_project.py <目录> analysis tools` 复制进来 |
 | 分析歌：节拍、段落、鼓点、逐词歌词（中文、日文、韩文、英文） | `mv.py song`，见[音乐分析](音乐分析.md) |
-| **分析确认**：先给人听一遍，拍子、小节、段落、drop 对不对 | `mv.py listen` 出确认片，有歌词会多出一支逐词点亮的（歌词只进视频，你不看）。不对就在 `data/song_config.json` 写提示重跑；自动认不准、中途变速的歌手动写 `first_downbeat`、`tempo_map`（`mv.py api tempo_map`） |
+| **听歌确认**：先给人听一遍，拍子、强拍、段落、歌词时间对不对 | `mv.py listen` 打开网页：放歌叠节拍声，识别到的每一类声音、各轨响度、段落、歌词在一条时间轴上，能单独听一轨；不对的人当场改，确认后自动写进 `data/song_config.json`、按需重跑分析。人不在这台电脑前就 `listen --film` 渲成视频发过去。中途变速的歌手动写 `first_downbeat`、`tempo_map`（`mv.py api tempo_map`） |
 | 拆参考片：镜头、切点、每一拍在动什么 | `tools/ref.py shots`、`cuts`、`beats`，见[复刻配方](复刻配方.md) |
 
 ### 素材
@@ -79,17 +79,20 @@
 | 实拍、视频素材抽帧 | `tools/footage.py`，写进镜头表的 `back` 或图层的 `footage` |
 | 贴纸、剪报、撕边 | `tools/assets/props.py`、`collage.py` |
 
-### 版本和挑选
+### 审片和版本
 
-`mv.py film …`（就是 `tools/film.py`，全部用法见 `mv.py api film`）。
+`mv.py review` 收一版、开审片页、等人提交、打印意见，一条命令做完。其余的在 `mv.py film …`（全部用法见 `mv.py api film`）。
 
 | 想做 | 用 |
 |---|---|
-| 收一版，不覆盖；查有没有动到认可的段落 | `film add 视频 --note 改了什么` |
-| 让人逐段挑、记瞬间、锁定、确认你的理解 | `film page`（放后台跑；自己测试时网址加 `?mute`）、`film say 段号 "我打算……"` |
+| 给人看一版，拿到意见 | `review [视频] --note 改了什么`（放后台；自己测试时网址加 `?mute`）。旧版都留着，自动比出哪里改了、有没有动到认可的段落 |
+| 改完说清楚每条怎么改的，请人验收 | `review 新版 --fix c3="标题晚 0.3 秒进"`，人只看改过的地方 |
+| 再读一遍意见 | `film feedback` |
+| 定方向：几支样片、几张图摆给人选 | `film target add 文件 --note 一句话`，再 `review` |
+| 动手前先把理解写给人确认 | `film say 段号 "我打算……"` |
 | 收错了：改偏移或备注、拿掉 | `film edit 版本 --offset 秒`、`film drop 版本` |
 | 几个子代理并行做同一段的不同方向 | 各写各的场景文件，`render.ts video --query swap=<条目>:<场景> --from 段起 --to 段止` 渲，`film add` 收 |
-| 拼一条带声音的连播；整理成拼合表；退回某一版的代码 | `film assemble`、`film plan`、`film restore 版本` |
+| 拼一条带声音的连播；整理成拼合表；找回某一版的代码 | `film assemble`、`film plan`、`film restore 版本` |
 
 ### 声音
 

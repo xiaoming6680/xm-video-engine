@@ -13,8 +13,6 @@ from . import store
 from .store import ROOT
 
 ANALYSIS = Path(__file__).resolve().parents[2] / "analysis"
-sys.path.insert(0, str(ANALYSIS))
-import sections as segment  # noqa: E402
 
 DATA, CONFIG, HEARD = ROOT / "data", ROOT / "data/song_config.json", ROOT / "data/listen.json"
 MUSIC = ("audio/song.wav", "audio/*.flac", "audio/*.wav", "audio/*.mp3", "audio/*.m4a")
@@ -74,9 +72,9 @@ def stamp(a: dict) -> list:
     return [round(a["bpm"], 2), round((a.get("downbeats") or [0])[0], 2), [[s.get("name") or "", round(s["start"], 1)] for s in a.get("sections") or []]]
 
 
-def heard() -> bool:
+def heard(data: Path = DATA) -> bool:
     """人听过、确认过现在这份分析没有。"""
-    a, h = read(DATA / "audio.json"), read(HEARD)
+    a, h = read(data / "audio.json"), read(data / HEARD.name)
     return bool(a and h and h.get("stamp") == stamp(a))
 
 
@@ -113,7 +111,9 @@ def apply(body: dict) -> dict:
     if body.get("sections"):
         rows = sorted((max(0, int(b)), str(name).strip()[:40]) for name, b in body["sections"])
         rows = [[name, None if k == 0 else b, rows[k + 1][0] if k + 1 < len(rows) else None] for k, (b, name) in enumerate(rows)]
-        placed = segment.place(rows, a["downbeats"], a["duration"])
+        sys.path.insert(0, str(ANALYSIS))                    # 要 numpy，用到才载：查进度时还没装也行
+        from sections import place
+        placed = place(rows, a["downbeats"], a["duration"])
         if not again and [(s["name"], s["start"]) for s in placed] != [(s.get("name"), s["start"]) for s in a.get("sections") or []]:
             changed.append("段落")
         c["section_bars"], a["sections"] = rows, placed

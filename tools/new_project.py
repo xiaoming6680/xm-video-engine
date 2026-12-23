@@ -121,7 +121,7 @@ def main():
         shutil.copy(BASE / ".gitignore", dst / ".gitignore")
         with open(dst / ".gitignore", "a", encoding="utf-8") as f:
             f.write("\n# 参考视频和截图只在本机对照（别人的作品），不进仓库\n" + "".join(f"refs/**/*.{e}\n" for e in ("mp4", "mkv", "webm", "mov", "m4a", "flac")))
-            f.write("\n# 版本工具的代理和代码快照很大，选择和备注（film/film.json）才进仓库\nfilm/media/\nfilm/code/\nfilm/restore/\nfilm/.cache/\nfilm/*.mp4\n")
+            f.write("\n# 版本工具的代理和代码快照很大，选择和备注（film/film.json）才进仓库\nfilm/media/\nfilm/code/\nfilm/restore/\nfilm/.cache/\nfilm/notes/\nfilm/*.mp4\n")
     if not (dst / ".ignore").exists():
         shutil.copy(BASE / ".ignore", dst / ".ignore")  # 搜索跳过 data/（歌词不被搜进对话）
     for m in mods:
