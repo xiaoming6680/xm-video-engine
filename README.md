@@ -7,8 +7,8 @@
 **给一首歌，让 AI Agent 做成一支 MV。**<br>
 Agent 写一张镜头表，引擎负责听歌、打光、排字、出片，把片子拿给你审。
 
-[![Agent](https://img.shields.io/badge/Agent-AGENTS.md%20%2B%20Skills-c4501b?style=for-the-badge&labelColor=0d0d10)](AGENTS.md)
-[![three.js](https://img.shields.io/badge/three.js-WebGL2%20%2B%20GLSL-c4501b?style=for-the-badge&labelColor=0d0d10&logo=threedotjs&logoColor=white)](app/src/engine)
+[![Agent](https://img.shields.io/badge/Agent-AGENTS.md-c4501b?style=for-the-badge&labelColor=0d0d10)](AGENTS.md)
+[![three.js](https://img.shields.io/badge/three.js-WebGL2-c4501b?style=for-the-badge&labelColor=0d0d10&logo=threedotjs&logoColor=white)](app/src/engine)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-c4501b?style=for-the-badge&labelColor=0d0d10&logo=python&logoColor=white)](requirements.txt)
 [![成片](https://img.shields.io/badge/%E6%88%90%E7%89%87-1080p60-2b2b33?style=for-the-badge&labelColor=0d0d10)](docs/做片指南.md)
 [![许可](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-GPL--3.0-2b2b33?style=for-the-badge&labelColor=0d0d10&logo=gnu&logoColor=white)](NOTICE.md)
@@ -164,19 +164,21 @@ flowchart LR
     hear -- 你听一遍 --> shots[镜头表<br/>shots.ts]
     art([立绘、图片]) --> shots
     blender([Blender 镜头<br/>实拍素材]) --> shots
-    shots --> light[打光、空气<br/>后景]
-    shots --> type[字层]
-    light --> look[成像、合成<br/>运动模糊]
-    type --> look
-    look --> film{{你审片}}
+    shots --> light[画面<br/>打光、空气、后景<br/>成像、运动模糊]
+    shots --> type[字<br/>单独一路]
+    light --> film(你审片)
+    type --> film
     film -- 意见 --> shots
-    film -- 都认可 --> out([自检<br/>1080p60 成片])
+    film -- 都认可 --> out([自检、成片<br/>1080p60])
+    out ~~~ pad[" "]
     classDef a fill:#0d0d10,stroke:#c4501b,color:#f4f1ee
     classDef b fill:#4a1f0c,stroke:#ff7a3c,color:#fff
     classDef c fill:#ff7a3c,stroke:#ff7a3c,color:#0d0d10
+    classDef none fill:none,stroke:none,color:transparent
     class song,art,blender,out b
-    class hear,shots,light,type,look a
+    class hear,shots,light,type a
     class film c
+    class pad none
 ```
 
 | 部分 | 做法 |
