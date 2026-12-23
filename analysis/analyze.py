@@ -34,6 +34,7 @@ import soundfile as sf
 from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.signal import butter, find_peaks, sosfiltfilt
 
+import sections as segment
 import tempo_map
 
 ROOT = Path.cwd()  # 项目根目录：脚本可以留在引擎里原地跑
@@ -42,13 +43,11 @@ DATA = ROOT / "data"
 SR = 44100
 FPS = 100
 
-# Section map in bars (name, first bar, end bar; None = song start / end). PER SONG: run `--bars` first, read the
-# per-bar table (stem jumps land on bar lines) and the lyric line starts, then fill this in, e.g.
+# Section map in bars (name, first bar, end bar; None = song start / end). None = found automatically (sections.py) and
+# marked sections_auto: the boundaries are mostly right, the names are guesses. People fix both on the listen page
+# (mv.py listen), which writes section_bars into data/song_config.json. By hand: run `--bars`, read the per-bar table, e.g.
 #   [("intro", None, 8), ("verse", 8, 24), ("chorus", 24, 40), ("outro", 40, None)]
-# (other names work too, e.g. stop / chorus / hang / breakdown / outro / end.)
-SECTION_BARS = [
-    ("song", None, None),
-]
+SECTION_BARS = None
 
 # Tempo. None = search BPM_RANGE: the printed tempo and the candidates it beat (with the reason) come first in the
 # output. If it is not what you hear (half, double, 3:4 of it), put the approximate tempo here, e.g. 134: the search
@@ -552,12 +551,6 @@ def main(bars=False):
         "vocal": [[round(t, 3), round(s, 3)] for t, s in vocal_onsets(stems["vocals"], SR)],
     }
 
-    sections = []
-    for name, a, b in SECTION_BARS or []:
-        s = 0.0 if a is None else bar_t(a)
-        e = duration if b is None else bar_t(b)
-        sections.append(dict(name=name, start=round(s, 3), end=round(e, 3)))
-
     doc = dict(
         duration=round(duration, 3),
         bpm=round(bpm, 3),
@@ -566,12 +559,15 @@ def main(bars=False):
         beats=[round(float(t), 4) for t in beats],
         tempo=[round(float(x), 3) for x in tempo],
         downbeats=[round(float(t), 4) for t in downbeats],
-        sections=sections,
+        sections=[],
         fps=FPS,
         **env,
         onsets=onsets,
         notes=NOTES.format(kind="Main" if TEMPO_MAP else "Constant", bpm=bpm, P=P, first_db=first_db),
     )
+    doc["sections"] = segment.place(SECTION_BARS or segment.suggest(doc), doc["downbeats"], doc["duration"])
+    if not SECTION_BARS:
+        doc["sections_auto"] = True
     if TEMPO_MAP or FIRST_DOWNBEAT is not None:
         doc["manual"] = {"first_downbeat": FIRST_DOWNBEAT, "tempo_map": TEMPO_MAP}   # 节拍是人指定的（data/song_config.json）
         doc["notes"] = "Beats set by hand (see \"manual\"); tempo[] is the BPM of every beat. " + doc["notes"]
