@@ -1,156 +1,192 @@
 <div align="center">
 
-# AGENT视频基础引擎
+# xm-video-engine
 
-**画面交给模型，流程交给引擎。**<br>
-给 AI Agent 做音乐视频用的底座：听歌、逐帧出片、留版本、检查、交付，少返工。
+**给一首歌，让 AI Agent 做成一支 MV。**
 
-*The model designs the picture; the engine is its organs — it hears the song, exports frame-exact, keeps every version and checks the cut.*
+听歌、写镜头、打光、排字、出片、检查、留版本。<br>
+Agent 写一张镜头表，引擎把它变成 1080p60 的画面。
 
-[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](NOTICE.md)
-![Agent](https://img.shields.io/badge/for-Claude%20Code%20%2F%20AI%20Agent-8A63D2)
-![Stack](https://img.shields.io/badge/three.js%20·%20Canvas%20·%20GLSL%20·%20Blender-222)
+*Hand your coding agent a song. It writes a shot list; the engine lights it, times it to the beat and renders it.*
 
-[快速开始](#快速开始) · [示例提示词](#示例提示词) · [引擎做什么](#引擎做什么) · [效果展示](#画面用什么技术都行) · [做片指南](docs/做片指南.md) · [能力地图](docs/README.md)
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-1f2937)](NOTICE.md)
+![Agents](https://img.shields.io/badge/agents-AGENTS.md%20%2B%20Skills-1f2937)
+![Stack](https://img.shields.io/badge/three.js%20%2F%20GLSL%20%2F%20Canvas%20%2F%20Blender-1f2937)
 
-<img src="docs/images/ae.webp" alt="九个 AE 式零件示例：文字动画器、形状层、笔顺描线、图层系统、混合模式和轨道遮罩、排字、统一摄像机、2.5D 舞台、关键帧缓动" width="880">
+[一句话开工](#一句话开工) &nbsp;|&nbsp; [制作流程](#制作流程) &nbsp;|&nbsp; [镜头表](#一行一个镜头) &nbsp;|&nbsp; [生图用哪家都行](#生图用哪家都行) &nbsp;|&nbsp; [文档](#文档)
+
+<br>
+
+<img src="docs/images/demo.webp" alt="仓库自带的示例片：片名、夜里的全身、日落特写、放射光字卡、霓虹特写、只有人和黑" width="880">
+
+<sub>仓库自带的示例片，新建项目就能渲。素材只有两张立绘，后景、光、字和转场都来自一张八行的<a href="app/src/shots.ts">镜头表</a>。</sub>
 
 </div>
 
 <br>
 
-现在的模型自己就能写出好看的画面。难的是画面之外：需求说不清、听不到歌、导出掉帧、改一版盖掉上一版、会话一长就忘。这些事每次让模型从头摸索，又慢又容易返工。引擎把它们做成现成的流程。
+## 一句话开工
 
-## 快速开始
+把下面这段发给你的 Agent，方括号里换成自己的：
 
-需要 Python（3.10–3.13）、[ffmpeg](https://ffmpeg.org)、[bun](https://bun.sh)、Edge 或 Chrome，以及一个 Agent（比如 [Claude Code](https://claude.com/claude-code)）。
+```text
+把 https://github.com/xiaoming6680/xm-video-engine 克隆到本地，先完整读根目录的 AGENTS.md，照它装好环境。
+然后把制作流程列给我看，每走完一步告诉我到哪了、需要我做什么。
+歌在【歌的路径】，我想要【一种感觉，比如：深夜一个人骑车回家，孤独但不丧】。
+```
+
+它会自己装环境、建项目，先给你一张流程表，再一步步来。说不清想要什么也没关系，它一次只问你一两件事；想省心就说“你定”。
+
+**支持哪些 Agent**
+
+| Agent | 怎么接上 |
+|---|---|
+| Claude Code、Codex、Cursor、GitHub Copilot、OpenCode | 打开仓库或项目文件夹，自动读说明 |
+| 通义 Qwen Code、Qoder、腾讯 CodeBuddy、Kimi Code、智谱 ZCode、MiniMax Code、DeepSeek Harness | 同上，读根目录的 `AGENTS.md` |
+| 字节 Trae | 自带 `.trae/rules`，把文件夹设为可信即可 |
+| 百度 Comate，以及别的能读文件、能跑命令的 Agent | 发上面那段话就行 |
+
+也可以装成技能，以后在任何文件夹说“给这首歌做个 MV”就会用它：
 
 ```bash
-git clone https://github.com/xiaoming6680/xm-video-engine.git 引擎
-pip install -r 引擎/requirements.txt
-python 引擎/tools/new_project.py 我的新MV app
-cd 我的新MV && python ../引擎/analysis/run.py 歌.flac
+npx skills add xiaoming6680/xm-video-engine --skill make-music-video
 ```
 
-然后在 `我的新MV` 里打开 Agent，把下面任意一段提示词改改发过去。说不清也没关系，它会一步步问你。
+模型看不了图也能做：每次看图都附带文字结论（哪里报错、发灰、字出框、闪光超限），照着改，最后由你把关好不好看。
 
-## 示例提示词
+<sub>各家的接法照它们的官方文档配置，还没有逐家实测。哪家接不上，欢迎提 Issue。</sub>
 
-把【】里的换成你自己的。歌词不用贴进对话，引擎会从音频里读。
+## 制作流程
 
-**1. 从零开始，方向交给 Agent**
+六步，每一步都先给你看，你点头再往下走。
+
+| | 步骤 | Agent 做 | 你会看到 | 需要你 |
+|---|---|---|---|---|
+| 1 | **听歌** | 分析节拍、段落、鼓点和歌词 | 一段确认片，数字踩着拍子跳 | 给歌；听一遍，说拍子对不对 |
+| 2 | **定方向** | 把想法说成两三种具体的画面 | 几种方向的描述或参考图 | 挑一种；不想挑就说“你定” |
+| 3 | **先做一幕** | 做最能代表方向的那一段 | 几张画面和几秒样片 | 说哪里喜欢、哪里要改 |
+| 4 | **铺开整支** | 照认可的样子把镜头做完 | 整支样片，能一段一段挑 | 逐段说行不行，认可的锁住 |
+| 5 | **精修检查** | 只重做要改的段落，查技术问题 | 正式画质的成片和检查结果 | 带声音完整看一遍 |
+| 6 | **交付** | 换上原曲的声音，再查一遍 | 正式版文件和署名清单 | 拿去发布 |
+
+走到哪一步，Agent 会带上一行进度：
 
 ```text
-用 AGENT视频基础引擎给【歌名】做一支 MV。歌在 audio/【歌.flac】，用【整首 / 0:45–1:30 这一段】。
-横屏 16:9，发 B 站。我想要【一种感觉，比如：深夜一个人骑车回家，孤独但不丧】。
-目标【正常发布的水准 / 冲奖，副歌那段多下功夫，评审打到 8.5 分以上】。
-画面方向你来定：先分析歌，出分析确认片和歌词确认片给我听；
-对上以后给我两三个不同的方向，每个一句话加一张静帧，我挑一个再往下做。
-每一步做完给我看，我点头了再继续，别一口气做完整片。
-加油，我们可以做到一切
+✓ 听歌  →  ✓ 定方向  →  ▶ 先做一幕  →  ○ 铺开整支  →  ○ 精修检查  →  ○ 交付　（第 3 步，共 6 步）
 ```
 
-**2. 我来定方向和几幕，你照着做**
+每一步怎么说、看什么，见[做片指南](docs/做片指南.md)。
 
-```text
-用 AGENT视频基础引擎给【歌名】做 MV，竖屏 9:16，发抖音，用副歌那段。
-大方向：【纸片拼贴风的城市，一张张剪报被风吹起来，拼成主角回家的路】。
-我想要这几幕：
-1. 【前奏】桌上一叠旧报纸，第一张被风掀起
-2. 【主歌】纸片在空中拼出街道，主角的剪影走在上面
-3. 【副歌 drop】所有纸片同时炸开，重新落成一座发光的城
-4. 【结尾】最后一张纸落回桌上，停住
-先把第 3 幕做出来给我看，认可了再铺开其他几幕。卡点卡大落点就行，不用每拍都动。
-加油，我们可以做到一切
+## 一行一个镜头
+
+```ts
+{ id: 'drop', from: bar(16), to: bar(18), mood: 'neon',
+  back: '/assets/blender/hall',
+  subject: { art: '/assets/cut/hero.png', height: 1200, at: [900, 1200] },
+  words: [{ text: '抬头', at: [1640, 230], size: 128, face: 'Cc', vertical: true, move: 'flick' }],
+  camera: { push: 0.12, hand: 0.4 }, enter: 'flash', leave: 'dots', ghost: true }
 ```
 
-**3. 照着参考片做**
+后面是什么、人在哪、什么情境、写什么字、镜头怎么走、怎么进来怎么走。写完这一行，光、空气、成像、运动模糊和卡点都接好了。
 
-```text
-参考片在 refs/【参考.mp4】，我要的是它【0:12–0:20 的转场节奏和字的出场方式】，不要它的配色。
-先放进挑选页让我对一遍你理解得对不对，再在我的歌【第 2 段】上做一版。
-加油，我们可以做到一切
-```
+### 换一个词，就是另一场戏
 
-**4. 改一版**
+同一张立绘、同一个后景，只改 `mood`：
 
-```text
-第 6–9 秒：标题和图标挤在一起，让图标先进来，标题后出。
-第 12 秒：镜头太近，主角右边被切掉了，拉远一点。
-结尾：字停得太短，我还没读完。
-其他段落我满意，锁住别动，只改这三处，改完收成新版本放进挑选页。
-加油，我们可以做到一切
-```
+<img src="docs/images/moods.webp" alt="九种情境：平面、棚光、白天、日落、冷夜、霓虹、红灯、只有人和黑、高潮" width="880">
 
-**5. 交付**
+### 立绘站进场景里
 
-```text
-跑一遍交付自检。有技术问题直接修，动到画面口味的先问我。
-然后出正式版、抖音版和封面（封面主文案：【……】），CREDITS 写清用到的引擎、字体、开源代码和素材。
-加油，我们可以做到一切
-```
+引擎按场景的灯给立绘重新打光：边光、环境色、漫光包边、脚下的影子和倒影，头发和衣摆会随风动。
 
-更多说法和每一步要看什么，见[做片指南](docs/做片指南.md)。
+<img src="docs/images/light.webp" alt="同一张立绘：直接贴上去、红灯情境、日落情境" width="880">
 
-## 引擎做什么
+### 字和画面分开走
 
-把它想成模型的器官：
+画面糊掉、散成网点、过曝的时候，字照样利落。歌词写行号，唱到哪个词，哪个词进来。
 
-| 器官 | 做什么 |
+镜头表装不下的画面，可以自己写场景：图层、关键帧、形状、粒子、着色器、three.js 都在，Blender 渲的镜头和实拍素材也能放进来。
+
+<details>
+<summary><b>更多画面</b>：图层和动作零件、效果库</summary>
+<br>
+<img src="docs/images/ae.webp" alt="九个零件示例：文字动画、形状层、笔顺描线、图层、混合模式、排字、统一摄像机、2.5D 舞台、关键帧缓动" width="880">
+<br><br>
+<img src="docs/images/effects.webp" alt="九个效果库示例：手绘火柴、纸片拼贴、一笔画、花字、液态字、玻璃、云海、体素字、贴纸拍落" width="880">
+</details>
+
+## 画面之外的事
+
+| | |
 |---|---|
-| 嘴：开工引导 | 需求说不清时和人一步步确认：目标（要到什么水准）、歌和范围、方向谁来定、大方向和参考、想要的几幕，每步给具体的东西看 |
-| 耳朵：分析歌 | 节拍、段落、鼓点、逐词歌词（中日韩英），再出确认片给人听一遍 |
-| 手：逐帧出片 | 任意时刻都能准确画出来，帧数精确、音画对齐；正式版、抖音版、封面 |
-| 记性：版本 | 每一版都留着，人逐段挑、锁定，只重做没认可的部分 |
-| 眼睛：检查 | 抽帧表、关键帧曲线、洋葱皮、卡点偏差、音量峰值、闪光 |
+| **听得准** | 节拍、小节、段落、鼓点、逐词歌词（中文、日文、韩文、英文），分析完出一支确认片让你听 |
+| **看得快** | 常驻预览开着，改完几秒内看到关键几帧拼成的一张图，加上文字结论 |
+| **出得稳** | 逐帧渲染，帧数精确；中途断了接着渲；自动判断每帧要多少运动模糊 |
+| **丢不了** | 每一版都留着，几版并排在同一个时钟上挑，认可的段落锁住，退回哪版都行 |
+| **查得细** | 黑帧、出错的帧、闪光、音画偏移、爆音、色彩标签、卡点偏差，交付前过一遍 |
 
-画面方向可以你来定（大方向和想要的几幕，Agent 照着做），也可以全交给 Agent，让它出几个方向给你挑。
+<details>
+<summary><b>看看长什么样</b>：确认片、挑选页、把动作变成图</summary>
+<br>
+<img src="docs/images/beatcheck.webp" alt="分析确认片：小节号随强拍跳动，下面是鼓点、歌词轨和段落条" width="880">
+<br><br>
+<img src="docs/images/pick.webp" alt="挑选页：四个段落、三个版本并列播放，右侧是 Agent 的提问和选择按钮" width="880">
+<br><br>
+<img src="docs/images/see.jpg" alt="上半是一段动画的抽帧表，下半是两条关键帧曲线" width="880">
+</details>
 
-### 分析歌，先听一遍确认
+## 生图用哪家都行
 
-大数字踩在每个强拍上，标着鼓点、人声和段落。拍子和 drop 对上了再往下做，后面的卡点都靠它。
+要什么图写在一份清单里，一条命令出齐，换家只改一行配置。
 
-<img src="docs/images/beatcheck.webp" alt="分析确认片：小节号随强拍跳动，下面是 kick、snare、hat、歌词轨和段落条" width="880">
+| 接法 | 有哪些 |
+|---|---|
+| 接口，密钥放环境变量 | 火山方舟 Seedream、阿里百炼千问图像、可灵、MiniMax、智谱、硅基流动、魔搭、OpenAI、FLUX |
+| 本机 | ComfyUI 工作流、Codex 内置生图 |
+| 什么都没有 | 引擎列出待生成清单，由 Agent 用自带的生图工具逐张出，引擎验收、抠底 |
 
-### 每一版都留着，逐段挑
+出不了透明底的，引擎会让它画在纯绿底上再自动抠。
 
-几版并列在同一个时钟上播，点哪版就选哪版，认可的段落锁住。Agent 想改方向时先在这里问一句，你点“对 / 不对”。
+<sub>目前真出过图的是 Codex；其余各家照官方文档写好，用本机假接口测过流程。第一次用先只出一张看看。</sub>
 
-<img src="docs/images/pick.webp" alt="挑选页：四个段落、三个版本并列播放，右侧是 AI 的提问和选择按钮" width="880">
+## 自己敲命令
 
-### 看得见动起来的样子
+需要 Python 3.10 以上、[ffmpeg](https://ffmpeg.org)、[bun](https://bun.sh)、Edge 或 Chrome。缺什么 `doctor` 会说，也能替你装。
 
-模型看不了视频，引擎把动作变成图：抽帧表看节奏，关键帧曲线看是“快出慢停”还是在飘。
+```bash
+git clone https://github.com/xiaoming6680/xm-video-engine.git
+cd xm-video-engine
+python mv.py doctor --fix                     # 查环境、装依赖；国内网络加 --cn
+python mv.py new ../我的MV --song 歌.flac      # 建项目
+```
 
-<img src="docs/images/see.jpg" alt="上半是一段动画的抽帧表，下半是两条关键帧曲线：快出慢停和慢起快收" width="880">
+| 在项目里 | 做什么 |
+|---|---|
+| `python mv.py flow` | 把制作流程列出来，标着走到哪了 |
+| `python mv.py next` | 下一步敲什么 |
+| `python mv.py song`、`listen` | 分析歌；出确认片 |
+| `python mv.py look 12.5` | 看第 12.5 秒附近 |
+| `python mv.py render`、`check`、`deliver` | 出片、自检、正式版 |
+| `python mv.py gen` | 批量出素材 |
+| `python mv.py api 撕裂` | 按画面上看到的样子查怎么写 |
 
-## 画面：用什么技术都行
-
-Canvas、SVG、three.js、着色器、Blender、生图、实拍都行，[能力地图](docs/README.md)里有“什么效果适合什么技术”的对照。引擎自带两套可选的东西，Agent 自己写得更好就不用：
-
-- **AE 式零件**：图层、关键帧和曲线编辑器、动态文字（一套现成的进场、停留、离场动法，一个词混几种字体，见[文字动法](docs/文字动法.md)）、形状层、混合模式和遮罩、统一摄像机、2.5D 舞台（最上面那张图）；效果栈（扭曲、转场、翻页、卡片擦除、调色、图层样式、抠像、光、操控点、碎裂）、粒子、灯光和投影、路径运算、运动路径；素材的跟踪、稳定、3D 摄像机反求、Roto、光流变速（`tools/`）
-- **效果库**：手绘、拼贴、MG、花字、液态、玻璃、云海、体素、实物感等，还有 200 个 WebGPU 着色器（下图）
-
-<img src="docs/images/effects.webp" alt="九个效果库示例：手绘火柴、纸片拼贴、MG 一笔画、综艺花字、液态字、玻璃拟态、云海、体素字、贴纸拍落" width="880">
-
-在 `app` 里跑 `bunx vite`，网址后面加 `?textanim`、`?space`、`?paper` 这样的参数就能看每个示例。
+Windows 上 `python` 打不开就换成 `py -3`，macOS、Linux 用 `python3`。
 
 ## 文档
 
-| 文档 | 给谁 | 讲什么 |
-|---|---|---|
-| [做片指南](docs/做片指南.md) | 人 | 从一首歌到成片，每一步怎么说、看什么 |
-| [能力地图](docs/README.md) | Agent | 开工引导、少返工的做法、流程工具、效果和技术栈对照 |
-| [场景渲染](docs/场景渲染.md) | Agent | `app/` 渲染器和可选的 AE 式零件怎么用 |
-| [文字动法](docs/文字动法.md) | Agent | 歌词、片名怎么动才好看，每种动法什么时候用，一个词怎么混几种字体 |
-| [检查和评审](docs/检查和评审.md) | Agent | 交付自检、看片工具、独立评审 |
+| 给谁 | 文档 |
+|---|---|
+| 做片的人 | [做片指南](docs/做片指南.md)：每一步怎么说、看什么 |
+| Agent | [AGENTS.md](AGENTS.md)：入口；[能力地图](docs/README.md)：想要什么效果用什么 |
+| 写画面 | [镜头表](docs/镜头表.md)、[文字动法](docs/文字动法.md)、[自己写场景](docs/场景渲染.md)、[图层和动作](docs/图层和动作.md)、[三维镜头](docs/三维镜头.md) |
+| 对照和检查 | [复刻配方](docs/复刻配方.md)、[检查和评审](docs/检查和评审.md)、[音乐分析](docs/音乐分析.md) |
+| 改引擎 | [改引擎](docs/改引擎.md) |
 
 ## 许可和致谢
 
-本项目自己的代码和文档按 [GPL-3.0-or-later](LICENSE) 发布；第三方部分保留各自的 MIT 许可，哪部分用哪个许可见 [NOTICE.md](NOTICE.md)。
+本项目自己的代码和文档按 [GPL-3.0-or-later](LICENSE) 发布，第三方部分保留各自的许可，见 [NOTICE.md](NOTICE.md)。用它做出来的视频归你。
 
 - 引擎核心来自 [mexicat/pdoom-video](https://github.com/mexicat/pdoom-video)（Giacomo Magnanini，MIT）
-- `app/src/library/vendor/shaders/` 来自 [shader-effects-inc/shaders](https://github.com/shader-effects-inc/shaders)（MIT）
-- 部分效果和配乐音效库 `tools/audio/mgaudio` 照 [Vincentwei1021/mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15)（MIT）重写或收录；乐器采样来自 VCSL（CC0）
+- 部分效果和配乐音效库照 [Vincentwei1021/mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15)（MIT）重写或收录；乐器采样来自 VCSL（CC0）
 - 几段效果练习参考了 B 站《当 (•ω•) 被运行之后……》和 [guiguisocute/bad-time-mv](https://github.com/guiguisocute/bad-time-mv) 的画面手法，代码是重写的
-- 字体为 OFL，纸纹贴图为 CC0；`audio/`、`data/` 里是脚本合成的测试曲，不含任何歌曲；其他参考过的开源仓库见 [third_party/README.md](third_party/README.md)
+- 字体为 OFL，纸纹贴图为 CC0；示例片的两张立绘由 AI 生成；`audio/`、`data/` 里是脚本合成的测试曲，不含任何歌曲；其他参考过的仓库见 [third_party/README.md](third_party/README.md)

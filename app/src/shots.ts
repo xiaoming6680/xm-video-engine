@@ -13,7 +13,7 @@ export const makeShots = (song: AudioData) => {
   const bar = (k: number) => song.timeOfBar(k);          // 第 k 小节的强拍在第几秒：切点对着它，换歌也不用改
   return shots([
     {
-      id: 'title', from: bar(0), to: bar(1), mood: 'ember', back: smoke(), camera: { push: 0.15 }, enter: 'develop', leave: 'noise',
+      id: 'title', from: 0, to: bar(1), mood: 'ember', back: smoke(), camera: { push: 0.15 }, enter: 'develop', leave: 'noise',
       words: [
         { text: 'Night Signal', at: [960, 580], align: 'center', size: 210, face: '33g432w4g243', width: 1380, move: 'scatter', from: 0.15, dur: 0.9 },
         { text: '夜航信号', at: [960, 690], align: 'center', size: 54, face: 'cckC', move: 'cross', from: 0.6 },
