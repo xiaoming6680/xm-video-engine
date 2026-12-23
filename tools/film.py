@@ -123,7 +123,7 @@ def cmd_init(a):
     pts, names = cut_points(a, t0, t1)
     segs = seg_list(pts, names)
     save({"song": song, "range": [t0, t1], "segments": segs, "versions": [], "targets": [], "picks": {}, "overall": "", "comments": [], "rounds": [], "history": []})
-    print(f"分了 {len(segs)} 段：" + "  ".join(f"{x['id']} {mmss(x['t0'])}" for x in segs))
+    print(f"分了 {len(segs)} 段：" + "  ".join(f"{x['id']} {x['name']} {mmss(x['t0'])}" if x["name"] else f"{x['id']} {mmss(x['t0'])}" for x in segs))
 
 
 def cmd_recut(a):
@@ -555,7 +555,7 @@ def cmd_listen(a):
         print("还没有确认。页面还开着，再敲一遍 listen 接着等")
         sys.exit(3)
     d = song.summary()
-    print(f"确认了：{d['bpm']:.2f} 拍/分，第一个强拍在 {d['first']:.2f} 秒" + (f"。对方改了{'、'.join(h['changed'])}，分析已经重跑" if h["changed"] else "，分析没有要改的"))
+    print(f"确认了：{d['bpm']:.2f} 拍/分，第一个强拍在 {d['first']:.2f} 秒" + (f"。对方改了{'、'.join(h['changed'])}，已经写进分析结果" if h["changed"] else "，分析没有要改的"))
     print("段落：" + "  ".join(f"{s['name'] or '（没有名字）'} {mmss(s['start'])}" for s in d["sections"]))
 
 

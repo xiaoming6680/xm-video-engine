@@ -135,7 +135,7 @@ class Mv:
         extra = ["--samples", "4", "--preset", "veryfast"] if draft else ["--samples", "auto", "--max-samples", "36"]
         extra = extra if "--samples" not in a else []
         code = self.app("scripts/render-par.ts", *extra, *a)
-        return self.then(code, f"{self.py} mv.py check，再给人看" if code == 0 else "")
+        return self.then(code, f"{self.py} mv.py review --note 改了什么，把链接给人审片" if draft else f"{self.py} mv.py check；没问题就 review 给人看，已经都认可了就 deliver")
 
     def _film(self, a: list[str]) -> Path | None:
         if a and not a[0].startswith("-"):
