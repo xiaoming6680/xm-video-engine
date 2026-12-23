@@ -65,9 +65,9 @@ export const MOODS: Record<MoodName, Mood> = {
     air: { dust: { amount: 0.6, color: '#c6d2ff', lit: 0.4 }, mist: { amount: 0.012, color: '#8fa6e8', from: 90, reach: 0.45 }, vignette: { amount: 0.4, bottom: 0.4 } }, grain: 0.026, pulse: 0.8,
   },
   neon: {
-    light: { ambient: { color: '#6f6aa8', power: 0.26 }, back: 0.6, rims: [{ from: [1, -0.3], color: '#ff3fa4', power: 2.1, width: 1.3 }, { from: [-1, -0.3], color: '#29d6ff', power: 1.8, width: 1.3 }], floor: 0.55, contrast: 1.06, eyes: { color: '#ffd9f2', power: 0.5 } },
+    light: { ambient: { color: '#8a86b4', power: 0.28 }, back: 0.4, rims: [{ from: [1, -0.3], color: '#ff3fa4', power: 2.1, width: 1.3 }, { from: [-1, -0.3], color: '#29d6ff', power: 1.8, width: 1.3 }], floor: 0.55, contrast: 1.06, eyes: { color: '#ffd9f2', power: 0.5 } },
     look: { bloom: 1.4, roll: 1, contrast: 0.2, black: 0.018, film: 0.5, prism: 2.2, words: { halo: 1.1, prism: 1.4 } },
-    air: { dust: { amount: 0.4, color: '#ffd0f0', lit: 0.5 }, mist: { amount: 0.02, color: '#7a4fff', from: 90, reach: 0.45 }, vignette: { amount: 0.35, bottom: 0.25 } }, grain: 0.026, pulse: 1,
+    air: { dust: { amount: 0.4, color: '#ffd0f0', lit: 0.5 }, mist: { amount: 0.01, color: '#7a4fff', from: 90, reach: 0.45 }, vignette: { amount: 0.35, bottom: 0.25 } }, grain: 0.026, pulse: 1,
   },
   ember: {
     light: { ambient: { color: '#b98c84', power: 0.32 }, back: 0.55, rims: [{ from: [0.8, -0.7], color: '#ffe3dc', power: 1.6 }, { from: [-1, 0.1], color: '#ff3a26', power: 1.2, width: 1.3 }], floor: 0.36, saturation: 0.92, contrast: 1.1, eyes: { color: '#ff5a4a', power: 0.6 } },

@@ -1,12 +1,12 @@
 // 3D 示例场景：three.js 场景渲染进引擎的 HDR 目标（world.ts setupRenderer）、相机路径（CamPath，时间参数化、速度连续）、
 // 景深（kit3d.ts GBuf + DofPass）、软阴影（softSun）、跟着底鼓动的物体。导出多采样时网格边缘自动抗锯齿（gl.ts jitterRenders）。用来确认 3D 管线能跑，新项目可以删掉。
 import * as THREE from 'three';
-import { Scene, type Frame } from '../engine/scene';
-import { W, H } from '../engine/gl';
-import { CamPath, setCam, setupRenderer, softSun } from '../engine/world';
-import { GBuf, DofPass } from '../engine/kit3d';
-import { HEX, LIN } from '../engine/palette';
-import { mulberry32 } from '../engine/util';
+import { Scene, type Frame } from '../../engine/scene';
+import { W, H } from '../../engine/gl';
+import { CamPath, setCam, setupRenderer, softSun } from '../../engine/world';
+import { GBuf, DofPass } from '../../engine/kit3d';
+import { HEX, LIN } from '../../engine/palette';
+import { mulberry32 } from '../../engine/util';
 
 const N = 7; // N x N columns
 const GAP = 2.0;
