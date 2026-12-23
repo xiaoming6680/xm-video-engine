@@ -3,6 +3,7 @@ import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, lockRender } from '../scripts/common';
+import { lockDirs } from '../scripts/lock';
 
 const BASE = path.join(ROOT, 'out', `测试锁 !${process.pid}`), DIR = path.join(BASE, '锁'), OWNER = path.join(DIR, 'owner.txt');
 const env = { lock: process.env.RENDER_LOCK, pid: process.env.RENDER_LOCK_PID };
@@ -86,7 +87,7 @@ test('拿着锁的进程启动的渲染直接借用：不等，不删，把自�
     free();
     expect(existsSync(OWNER)).toBe(true);
   } finally { p.kill(); }
-});
+}, 20000); // （有的安全软件会让一个进程第一次碰别的进程时卡三四秒）
 
 test('锁换了主人：放的时候不动它', async () => {
   const free = await lockRender('甲', quick);
@@ -95,6 +96,46 @@ test('锁换了主人：放的时候不动它', async () => {
   expect(owner()).toStartWith('乙');
   expect(said.some((m) => m.includes('不是自己的了'))).toBe(true);
 });
+
+// 两处都占：这台电脑共用的一处，和旧脚本只认的一处
+const TWO = [path.join(BASE, '共用'), path.join(BASE, '旧')] as const, two = { ...quick, dirs: TWO };
+test('占哪几处：RENDER_LOCK 只占它；没写占主目录和项目上一级；是同一个目录只占一次', () => {
+  expect(lockDirs()).toEqual([DIR]);
+  delete process.env.RENDER_LOCK;
+  const root = path.join(BASE, '甲', '项目'), home = path.join(BASE, '家');
+  expect(lockDirs(root, home)).toEqual([path.join(home, '.render_lock'), path.join(BASE, '甲', '.render_lock')]);
+  expect(lockDirs(root, path.join(BASE, '甲'))).toEqual([path.join(BASE, '甲', '.render_lock')]);
+});
+test('两处都占到才算，内容一样；放的时候都清干净', async () => {
+  const free = await lockRender('甲', two), read = (d: string) => readFileSync(path.join(d, 'owner.txt'), 'utf-8');
+  expect(read(TWO[0])).toStartWith('甲 |');
+  expect(read(TWO[1])).toBe(read(TWO[0]));
+  free();
+  expect(TWO.some((d) => existsSync(d))).toBe(false);
+});
+test('只有旧的那处被占着：等的时候不占着共用的那处', async () => {
+  mkdirSync(TWO[1], { recursive: true });
+  writeFileSync(path.join(TWO[1], 'owner.txt'), `旧脚本 | 2026-01-01T00:00:00+08:00 | pid=${process.pid}`);
+  await expect(lockRender('乙', { ...two, wait: 0.1 })).rejects.toThrow('旧脚本');
+  expect(existsSync(TWO[0])).toBe(false);
+  rmSync(TWO[1], { recursive: true });
+  (await lockRender('乙', two))();
+}, 20000);
+test('上级只占着旧的那处：那处借用，共用的那处照常占，只放自己占的', async () => {
+  const p = Bun.spawn(process.platform === 'win32' ? ['ping', '-n', '20', '127.0.0.1'] : ['sleep', '20'], { stdout: 'ignore' });
+  try {
+    mkdirSync(TWO[1], { recursive: true });
+    writeFileSync(path.join(TWO[1], 'owner.txt'), `上级 | 2026-01-01T00:00:00+08:00 | pid=${p.pid}`);
+    process.env.RENDER_LOCK_PID = String(p.pid);
+    const free = await lockRender('下级', two);
+    expect(readFileSync(path.join(TWO[0], 'owner.txt'), 'utf-8')).toStartWith('下级 |');
+    expect(readFileSync(path.join(TWO[1], 'owner.txt'), 'utf-8')).toEndWith(`pid=${p.pid} pid=${process.pid}`);
+    free();
+    expect(existsSync(TWO[0])).toBe(false);
+    expect(readFileSync(path.join(TWO[1], 'owner.txt'), 'utf-8')).toStartWith('上级 |');
+    expect(process.env.RENDER_LOCK_PID).toBe(String(p.pid));
+  } finally { p.kill(); }
+}, 20000);
 
 // 和 Python 那一份互相排队
 const PY = path.join(ROOT, 'tools/gpu_lock.py'), py = Bun.which('py') ? ['py', '-3'] : [Bun.which('python3') ?? ''];
