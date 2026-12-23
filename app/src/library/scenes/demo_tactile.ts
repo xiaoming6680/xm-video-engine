@@ -5,7 +5,7 @@ import { Scene, type Cue, type Frame } from '../../engine/scene';
 import { Layer2D, W, H } from '../../engine/gl';
 import { F, font } from '../../engine/type';
 import { slap, drawLifted, liftShadow } from '../kit/tactile';
-import { kf } from '../kit/anim';
+import { kf } from '../../engine/anim';
 
 const PAPER = '#efe8da', INK = '#1d1a16';
 const CARDS = [

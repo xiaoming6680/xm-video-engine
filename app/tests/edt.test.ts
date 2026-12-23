@@ -1,6 +1,6 @@
-// bun test (from app/): the signed distance transform behind library/kit/sfx-shape.ts
+// bun test (from app/): 精确距离变换（library/kit/edt.ts）
 import { expect, test } from 'bun:test';
-import { signedDistance, fieldFromCoverage } from '../src/library/kit/sfx-shape';
+import { signedDistance } from '../src/library/kit/edt';
 
 function rng(seed: number) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32); }
 
@@ -47,25 +47,4 @@ test('anti-aliased circle, no supersampling: within 0.6 texel near the edge', ()
   }
   console.log(`worst error near the edge: ${worst.toFixed(3)} texel`);
   expect(worst).toBeLessThan(0.6);
-});
-
-test('supersampled field (fieldFromCoverage, 4x): within 0.15 texel of a circle near the edge', () => {
-  const n = 128, ss = 4, N = n * ss, cx = 0.479, cy = 0.522, R = 0.29; // field units
-  const a = new Float32Array(N * N), S = 4;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let c = 0;
-    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-      const px = (x + (i + 0.5) / S) / N, py = (y + (j + 0.5) / S) / N;
-      if ((px - cx) ** 2 + (py - cy) ** 2 < R * R) c++;
-    }
-    a[y * N + x] = c / (S * S);
-  }
-  const f = fieldFromCoverage(a, n, ss);
-  let worst = 0;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const truth = Math.hypot((x + 0.5) / n - cx, (y + 0.5) / n - cy) - R;
-    if (Math.abs(truth) < 6 / n) worst = Math.max(worst, Math.abs(f[y * n + x]! - truth) * n);
-  }
-  console.log(`supersampled: worst error near the edge ${worst.toFixed(3)} texel`);
-  expect(worst).toBeLessThan(0.15);
 });

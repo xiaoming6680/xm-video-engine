@@ -12,8 +12,7 @@
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
-    "types": ["vite/client", "@webgpu/types"],
-    "paths": { "@coreroot/*": ["./src/library/vendor/shaders/*"] }
+    "types": ["vite/client"]
   },
   "include": ["src"]
 }

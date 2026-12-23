@@ -45,7 +45,7 @@ class Item:
         return re.sub(r" {2,}", " ", " ".join(x for x in (text.strip(), extra, self.size if size else "") if x)).strip()
 
     def codex(self, extra: str = "") -> str:
-        """发给 Codex 这类会自己存文件的命令行：一字不差地沿用 codex_gen.py 的写法。"""
+        """发给 Codex 这类会自己存文件的命令行：写明存到哪、只出这一张。"""
         if self.edit:
             text = f"{self.prompt} {extra}".rstrip()
             return text if "Save it as" in text else f"{text} Save it as {self.out}"

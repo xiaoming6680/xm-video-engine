@@ -26,7 +26,7 @@ the app serves them at /assets/props/ (vite.config.ts repo-assets).
   python tools/assets/props.py d_wildrose --holes   # also the white enclosed between branches
   python tools/assets/props.py a3_compass --holes 3000 --fix   # only the ring's inside, on the existing sticker
 
-For tools/codex_gen.py: one isolated object, centred, generous empty margin all round, plain pure white background.
+For tools/gen.py: one isolated object, centred, generous empty margin all round, plain pure white background.
 """
 import argparse
 import json

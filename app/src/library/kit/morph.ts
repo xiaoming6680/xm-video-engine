@@ -18,7 +18,7 @@
 //           为什么：PathWalk 匀速走，拐角和直线一样快，看起来是机器描的
 import { clamp, lerp, TAU, type V2, polylineLengths, pointAtLength, smoothstep, noise1 } from '../../engine/util';
 import { textPathCommands } from '../../engine/type';
-import { E, bezier, monotone } from './anim';
+import { E, bezier, monotone } from '../../engine/anim';
 
 export type Contour = V2[];
 export type Shape = Contour[];

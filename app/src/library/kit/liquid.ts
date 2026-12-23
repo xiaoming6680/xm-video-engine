@@ -90,7 +90,7 @@ export function liquidHeight(depth: number, R = 95, Hc = 210): number {
 
 /**
  * Signed distance (px, negative inside) of a coverage map (0..1, row-major w x h). An edge texel of coverage a puts the
- * edge (a − 0.5) px past its centre, so anti-aliased glyphs give sub-pixel edges (kit/edt.ts, shared with sfx-shape.ts).
+ * edge (a − 0.5) px past its centre, so anti-aliased glyphs give sub-pixel edges (kit/edt.ts).
  */
 export const signedField = (alpha: ArrayLike<number>, w: number, h: number): Float32Array => signedDistance(alpha, w, h, false);
 

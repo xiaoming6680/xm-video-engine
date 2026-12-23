@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { ctx, FakePath, inFont, install, uninstall } from './textdom';
 import { TextBlock, type GlyphState, type TextAnimator } from '../src/engine/textanim';
 import { burn, creep, cross, cut, drop, flick, idle, lens, life, pop, scatter, slam, step, stretch, sung, swap, type, untype, type EnterOpts, type MoveOpts } from '../src/engine/textmoves';
-import { GOTHIC, mix } from '../src/library/kit/glyphs';
+import { GOTHIC, mix } from '../src/engine/glyphs';
 
 beforeAll(install);
 afterAll(uninstall);

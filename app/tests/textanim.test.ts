@@ -4,7 +4,7 @@ import { ctx, inFont, install, uninstall } from './textdom';
 import { font, glyphCommands, hasGlyph, measure, splitFace } from '../src/engine/type';
 import { faceHeights } from '../src/engine/textface';
 import { cascade, count, countAt, flicker, selectAmounts, settle, shiftChar, stateMatrix, TextBlock, wiggly, type TextAnimator } from '../src/engine/textanim';
-import { GOTHIC, mix, PIXEL, ROUND, WIDE } from '../src/library/kit/glyphs';
+import { GOTHIC, mix, PIXEL, ROUND, WIDE } from '../src/engine/glyphs';
 
 beforeAll(() => install(['PressStart2P-Regular.ttf']));
 afterAll(uninstall);

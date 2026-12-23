@@ -2,7 +2,6 @@ import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { cpSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
-import typegpu from 'unplugin-typegpu/vite';
 import { hotScenes } from './scripts/vite-hot';
 
 // The project root (one level up) holds audio/, data/ and assets/ (and refs/: reference films' music for ?song=); serve them next to the app.
@@ -100,10 +99,9 @@ function dataFiles(): Plugin {
 export default defineConfig({
   root: '.',
   publicDir: 'public',
-  // typegpu: compiles 'use gpu' functions (the vendored shaders library, src/library/vendor/shaders, see its VENDOR.md) to WGSL
-  plugins: [repoAssets(), threeDecoders(), dataFiles(), hotScenes(import.meta.dirname, { [tracksFile]: 'pdoom:tracks', [gradeFile]: 'pdoom:grade' }), typegpu()],
+  plugins: [repoAssets(), threeDecoders(), dataFiles(), hotScenes(import.meta.dirname, { [tracksFile]: 'pdoom:tracks', [gradeFile]: 'pdoom:grade' })],
   // PDOOM_NO_HMR=1: no live reload (export renders must not reload mid-run when a file changes)
   server: { port: 5173, strictPort: false, hmr: process.env.PDOOM_NO_HMR ? false : undefined, fs: { allow: [repoRoot] } },
-  resolve: { alias: { '@root': repoRoot, '@coreroot': path.resolve(import.meta.dirname, 'src/library/vendor/shaders') } },
+  resolve: { alias: { '@root': repoRoot } },
   build: { target: 'esnext', assetsInlineLimit: 0 },
 });

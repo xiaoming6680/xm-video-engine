@@ -1,4 +1,4 @@
-"""tools/gen.py 和 tools/codex_gen.py 的测试：接口全是本机起的假服务器，不联外网、不碰真的 Codex、不花钱。
+"""tools/gen.py 的测试：接口全是本机起的假服务器，不联外网、不碰真的 Codex、不花钱。
 
   python -m unittest tools/test_gen.py
 """
@@ -8,7 +8,6 @@ import io
 import json
 import os
 import re
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -121,14 +120,14 @@ class Base(unittest.TestCase):
         if providers or default:
             (self.d / "assets/gen.json").write_text(json.dumps({"default": default, "providers": providers or {}}, ensure_ascii=False), encoding="utf-8")
 
-    def go(self, *args, code=0, key=None, main=cli.main):
+    def go(self, *args, code=0, key=None):
         """在这个进程里跑一次命令，返回打印的字。每次都查一遍：密钥没有漏到输出和任何文件里。"""
         if key:
             os.environ[key] = SECRET
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             try:
-                main(list(args))
+                cli.main(list(args))
                 got = 0
             except SystemExit as e:
                 got = e.code if isinstance(e.code, int) else 0 if e.code is None else f"退出：{e.code}"
@@ -496,25 +495,21 @@ class Command(Base):
     def argv(self):
         return json.loads((self.d / "argv.json").read_text(encoding="utf-8"))
 
-    def codex_gen(self, args):
-        with mock.patch.object(sys, "argv", ["tools/codex_gen.py", *args]):
-            runpy.run_path(str(TOOLS / "codex_gen.py"), run_name="__main__")
-
-    def test_old_codex_gen_command(self):
-        """老入口：发给 Codex 的命令和提示词一字不差，日志还在 _codex/，--list、跳过、after 照旧；有别家的密钥也不换。"""
+    def test_codex_command(self):
+        """点名用 Codex：发出去的命令和提示词对，--list、跳过、after 都对；有别家的密钥也不换。"""
         self.write({"_style": "Ink style.", "bg": {"out": "assets/bg/a.png", "prompt": "A city", "size": "Wide 16:9, 1920x1080."},
                     "ch": {"out": "assets/ch.png", "edit": "Edit it.", "ref": ["assets/bg/a.png", "src.png"], "after": "bg"}})
-        self.assertEqual(self.go("--list", main=self.codex_gen), "     bg\n     ch\n")
-        out = self.go("bg", key="ARK_API_KEY", main=self.codex_gen)
+        self.assertEqual(self.go("--list"), "     bg\n     ch\n")
+        out = self.go("bg", "--provider", "codex", key="ARK_API_KEY")
         self.assertRegex(out, r"(?m)^ok   bg +\d+s  assets/bg/a\.png")
         head = ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write"]
         text = "Generate an image: A city Ink style. Wide 16:9, 1920x1080. Save it as assets/bg/a.png"
         self.assertEqual(self.argv(), [*head, text])
-        self.assertEqual((self.d / "assets/_codex/bg.txt").read_text(encoding="utf-8"), text)
-        self.assertIn("thinking ***", (self.d / "assets/_codex/bg.log").read_text(encoding="utf-8"))
-        self.go("--file", "assets/prompts.json", "--jobs", "2", main=self.codex_gen)
+        self.assertEqual((self.d / "assets/_gen/bg.txt").read_text(encoding="utf-8"), text)
+        self.assertIn("thinking ***", (self.d / "assets/_gen/bg.log").read_text(encoding="utf-8"))
+        self.go("--file", "assets/prompts.json", "--jobs", "2", "--provider", "codex")
         self.assertEqual(self.argv(), [*head, "Edit it. Save it as assets/ch.png", "-i", "assets/bg/a.png", "-i", "src.png"])
-        self.assertEqual(self.go("--list", main=self.codex_gen), "have bg\nhave ch\n")
+        self.assertEqual(self.go("--list"), "have bg\nhave ch\n")
         self.assertEqual(self.web.seen, [])
 
     def test_auto_picks_codex_and_reports(self):
@@ -605,11 +600,10 @@ class AgentDraws(Base):
     def test_as_a_real_command(self):
         """真的开一个进程跑：输出是 UTF-8，退出码 3。"""
         self.write({"图": {"out": "a.png", "prompt": "x"}})
-        for tool in ("gen.py", "codex_gen.py"):
-            r = subprocess.run([sys.executable, str(TOOLS / tool)], cwd=self.d, capture_output=True, timeout=60, env={k: v for k, v in os.environ.items() if k != "PYTHONUTF8"})
-            self.assertEqual(r.returncode, 3, r.stderr.decode("utf-8", "replace"))
-            self.assertIn("待生成清单", r.stdout.decode("utf-8"))
-            self.assertIn(f"tools/{tool}' '图' --file assets/prompts.json", r.stdout.decode("utf-8"))
+        r = subprocess.run([sys.executable, str(TOOLS / "gen.py")], cwd=self.d, capture_output=True, timeout=60, env={k: v for k, v in os.environ.items() if k != "PYTHONUTF8"})
+        self.assertEqual(r.returncode, 3, r.stderr.decode("utf-8", "replace"))
+        self.assertIn("待生成清单", r.stdout.decode("utf-8"))
+        self.assertIn("tools/gen.py' '图' --file assets/prompts.json", r.stdout.decode("utf-8"))
 
 
 class Transparent(Base):

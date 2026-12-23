@@ -1,5 +1,5 @@
 // 精确欧氏距离变换（Felzenszwalb–Huttenlocher）：覆盖图 → 有符号距离场。
-// sfx-shape.ts（shaders 库的自定义形状）和 liquid.ts（字形距离场）共用；单独一个文件，用的场景不会被拖进 shaders 库。
+// liquid.ts 的字形距离场用。
 
 /** One-dimensional squared Euclidean distance transform of f (n samples) into d (lower envelope of parabolas). */
 function edt1d(f: Float64Array, d: Float64Array, v: Int32Array, z: Float64Array, n: number) {

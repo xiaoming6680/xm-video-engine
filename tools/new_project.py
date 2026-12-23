@@ -20,7 +20,7 @@ from mv import entry  # noqa: E402
 
 BASE = Path(__file__).resolve().parent.parent
 SKIP = shutil.ignore_patterns("node_modules", "__pycache__", "models", "work", "*.log", "_codex", "setup_structure.py")
-SKIP_APP = shutil.ignore_patterns("node_modules", "__pycache__", "*.log", "library", "sfxtest.html", "sfx-test.ts", "tests", "_plates_*")   # _plates_*：本机试渲的图
+SKIP_APP = shutil.ignore_patterns("node_modules", "__pycache__", "*.log", "library", "tests", "_plates_*")   # _plates_*：本机试渲的图
 SKIP_TTS = shutil.ignore_patterns("__pycache__", "models", ".venv-*", ".cache", "out", "setup_tts.py")
 SKIP_TOOLS = shutil.ignore_patterns("node_modules", "__pycache__", "*.log", "_codex", ".venv", "samples")
 MODULES = ("app", "library", "analysis", "tools", "tts", "skills")

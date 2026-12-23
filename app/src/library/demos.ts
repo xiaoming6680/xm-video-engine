@@ -32,8 +32,6 @@
 //   ?plate              预渲染序列帧当场景（kit/plate.ts、scenes/demo_plate.ts）；?plate=blender 读 tools/blender 渲的示例镜头（assets/blender/drop/）
 //   ?relight            合成时调灯：分灯光组渲的 Blender 镜头，每组灯跟着音乐变亮度和颜色，不用重渲（engine/plate.ts 的 PlateSet、scenes/demo_relight.ts；
 //                       序列先用 tools/blender/shots_lights_example.py 渲），&sun= &lamps= &neon= 写死某一组
-//   ?sfx=<组件名>       shaders 库的一个效果（kit/sfx.ts、scenes/demo_sfx.ts），&sfxprops=<JSON> 改 prop
-//   ?sfx=showcase       示例场景被翻页（PagePeel）翻走，露出 3D 镀铬标题（scenes/demo_sfx_title.ts）
 //   ?ref=<名>           参考片逐帧复刻的十段（scenes/ref_<名>.ts，docs/复刻配方.md 第四节），场景从 0 秒开始
 //   ?ref=intro          原片前 16 小节连着复刻（粗分镜），配原声加 --song refs/kaomoji（tools/grid_song.py 建）
 //   ?ref=typewarp       字的进场 / 拉丝 / 长弯错位和手绘墨线（kit/typewarp.ts、tegaki.ts sketchLine；照一支 VCT '26 粉丝动效的做法）
@@ -96,9 +94,6 @@ export function demos(E0: E, au: AudioData): TimelineEntry[] | null {
       { id: 'look-ghost', start: 3 * D - 5 / 60, end: 3 * D + 5 / 60, rgbTime: { lag: 5 / 60, gray: 0.9 } },
     ];
   }
-  const sfx = q.get('sfx');
-  if (sfx === 'showcase') return [E('sfx-a', 'demo', 0, 3), E('sfx-title', 'demo_sfx_title', 2, au.duration)];
-  if (sfx) return [E('demo-sfx', 'demo_sfx', 0, au.duration)];
   const ref = q.get('ref') ?? (q.has('boot') ? 'boot' : null);
   if (ref === 'ekg') return [E0('ref-ekg', 'ref_ekg', 0, 6)]; // 新写的，后期全在场景里给，用中性默认
   if (ref && REF[ref]) return [E(`ref-${ref}`, `ref_${ref}`, 0, REF[ref]!)];

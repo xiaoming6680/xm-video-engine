@@ -15,8 +15,8 @@ import { linear } from '../../engine/color';
 import { K, kf } from '../../engine/anim';
 import { TextBlock, type TextStyle } from '../../engine/textanim';
 import { burn, cross, drop, flick, idle, lens, life, scatter, slam, step, stretch, swap, type, untype } from '../../engine/textmoves';
-import { GOTHIC, mix } from '../kit/glyphs';
-import { barcode, brackets, crossBox, frame, label, leader, meter, pulseLine, readout } from '../kit/marks';
+import { GOTHIC, mix } from '../../engine/glyphs';
+import { barcode, brackets, crossBox, frame, label, leader, meter, pulseLine, readout } from '../../engine/marks';
 
 const LOOP = 10, SHOT = 2;
 const BONE = '#f7f3eb', INK = '#17181b', RED = '#ff4b2e', WINE = '#8f1712';

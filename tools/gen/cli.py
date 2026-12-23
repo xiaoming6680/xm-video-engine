@@ -250,8 +250,7 @@ def dry(run: Run, plan: dict[str, Provider]) -> None:
             print(f"  出不了：{e}。{e.todo}")
 
 
-def main(argv: list[str] | None = None, doc: str = "", logs: str = "_gen") -> None:
-    """logs 是日志目录的名字，建在清单旁边。"""
+def main(argv: list[str] | None = None, doc: str = "") -> None:
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8", errors="replace")
@@ -269,10 +268,10 @@ def main(argv: list[str] | None = None, doc: str = "", logs: str = "_gen") -> No
             print(("have " if it.path.is_file() else "     ") + it.name)
         return
     names = list(dict.fromkeys(a.names or items))
-    run = Run(root, file, file.parent / logs, items)
+    run = Run(root, file, file.parent / "_gen", items)
     if not a.dry_run:
         run.work.mkdir(parents=True, exist_ok=True)
-        if logs == "_gen" and not (run.work / ".gitignore").exists():
+        if not (run.work / ".gitignore").exists():
             (run.work / ".gitignore").write_text("*\n", encoding="utf-8")        # 日志、原图、任务号都只在本机
         run.accept(names)
         for n in names:

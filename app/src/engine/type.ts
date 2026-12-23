@@ -6,9 +6,9 @@ import { EXTRA_FONTS } from '../config';
 
 /**
  * Font keys. Archivo comes in static width instances (w = wdth*10) x weights so we can
- * animate width in discrete steps: 620, 750, 875, 1000, 1125, 1250 and weights 300/500/700/900.
+ * animate width in discrete steps: 620, 750, 875, 1000 and weights 300/500/700/900.
  */
-export const ARCHIVO_WIDTHS = [620, 750, 875, 1000, 1125, 1250] as const;
+export const ARCHIVO_WIDTHS = [620, 750, 875, 1000] as const;
 export const ARCHIVO_WEIGHTS = [300, 500, 700, 900] as const;
 
 /**
@@ -48,7 +48,7 @@ export const F = {
   sans(weight = 500): string {
     return `Archivo-1000-${nearest(ARCHIVO_WEIGHTS as unknown as number[], weight)}`;
   },
-  /** Archivo at nearest available width/weight. width in [62..125] (percent), weight 300..900 */
+  /** Archivo at nearest available width/weight. width in [62..100] (percent), weight 300..900 */
   archivo(width = 100, weight = 700): string {
     const w = nearest(ARCHIVO_WIDTHS as unknown as number[], width * 10);
     const wt = nearest(ARCHIVO_WEIGHTS as unknown as number[], weight);
