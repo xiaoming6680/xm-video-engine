@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { FSPass, makeRT, W, H, SCALE } from './gl';
 import { parseColor, srgb, toLinear, type RGB } from './color';
+import type { Look } from './develop';
+import type { EffectList } from './effects';
 
 /**
  * The tone shoulders (linear HDR -> 0..1 linear), shared with the engine's sampling error estimate.
@@ -30,6 +32,10 @@ vec3 shoulderMax(vec3 x) {
 }`;
 
 export interface PostParams {
+  /** 成像（develop.ts）：画面和字叠好以后一帧做一次。null = 不过成像。 */
+  look: Look | null;
+  /** 成像之前、只作用在画面上的效果（进场离场、尘、雾……），一帧做一次，不碰字。 */
+  picture: EffectList;
   exposure: number;
   bloom: number; // bloom strength
   bloomThreshold: number; // linear luminance where bloom starts
@@ -156,6 +162,8 @@ export const RISO_INKS: { paper: string; inks: string[] }[] = [
 ];
 
 export const DEFAULT_POST: PostParams = {
+  look: null,
+  picture: [],
   exposure: 1,
   bloom: 0,
   bloomThreshold: 0.85,
