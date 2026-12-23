@@ -49,8 +49,8 @@ def run(cmd: list[str], cwd: Path = ROOT, timeout: int = 1800) -> tuple[int, str
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
         return 124, "超时"
-    except FileNotFoundError as e:
-        return 127, str(e)
+    except FileNotFoundError:
+        return 127, f"找不到程序 {cmd[0]}"
 
 
 def config_start() -> float:
@@ -150,7 +150,7 @@ def follow_song(rep: Report, sm: np.ndarray, fps: float, start: float):
 
 def export(name: str, args: list[str], out: Path, video: Path, quick: bool) -> str | None:
     """render.ts 的导出（curves / cues）：Agent 已经导出、比成片新就直接用；否则试着自己跑。
-    返回 None = 拿到了；否则是「没做」的说明（有的 Python 看不到 npm 装的 bun，跑不了时让 Agent 自己跑）。"""
+    返回 None = 拿到了；否则是「没做」的说明（没装 bun、场景出错时跑不成，把命令给出来）。"""
     if out.exists() and out.stat().st_mtime >= video.stat().st_mtime:
         return None
     cmd = f"cd app && bun scripts/render.ts {name} " + " ".join(args)

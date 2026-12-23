@@ -73,11 +73,24 @@ def shared_dir() -> str | None:
     return next((str(d) for d in ([Path(given)] if given else [*near, *install_dirs()]) if any(d.glob("avcodec-*.dll"))), None)
 
 
+def bun_places():
+    """bun 可能在的位置，先后就是优先顺序：PATH → 官方安装目录 → npm 全局目录。
+    最后一处是给 Windows 的：在商店版的应用（比如桌面版的 Agent）里跑 npm i -g，东西其实写进了那个应用自己的 AppData
+    （%LOCALAPPDATA%/Packages/<应用>/LocalCache/Roaming/npm），只有它自己能在 %APPDATA%/npm 看到；从 py 启动的 Python 看不到，要按真实位置找。"""
+    env = os.environ.get
+    yield from (shutil.which("bun"), shutil.which("bun.cmd"))
+    for home in (env("BUN_INSTALL"), Path.home() / ".bun"):
+        yield from (Path(home) / "bin" / n for n in ("bun.exe", "bun")) if home else ()
+    for npm in (env("npm_config_prefix"), env("APPDATA") and Path(env("APPDATA")) / "npm"):
+        yield from (Path(npm) / n for n in ("bun.cmd", "bin/bun")) if npm else ()
+    if env("LOCALAPPDATA"):
+        yield from sorted(Path(env("LOCALAPPDATA")).glob("Packages/*/LocalCache/Roaming/npm/bun.cmd"))
+
+
 def find_bun() -> str:
-    """bun：PATH、~/.bun，或 npm 装的。都没有就返回 "bun"，启动时会抛 FileNotFoundError：
-    Windows 上用 py / python 入口（商店版、Python 安装管理器）启动的 Python 看不到 npm 目录，直接用 python.exe 的完整路径跑就看得到。"""
-    for c in (shutil.which("bun"), shutil.which("bun.cmd"), Path.home() / ".bun/bin/bun.exe", Path(os.environ.get("APPDATA", "")) / "npm/bun.cmd"):
-        if c and Path(c).exists():
+    """bun 的完整路径。都没有就返回 "bun"，启动时会抛 FileNotFoundError。"""
+    for c in filter(None, bun_places()):
+        if Path(c).is_file():
             exe = Path(c).parent / "node_modules/bun/bin/bun.exe"      # npm 的 .cmd 只是个壳，经过它时参数里的 & 会被当成两条命令
             return str(exe if exe.exists() else c)
     return "bun"
