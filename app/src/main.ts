@@ -164,7 +164,7 @@ function setupExport() {
     /** 量速度的时候别记检查信息，免得算进去。 */
     pauseWatch(p: boolean) { watch?.pauseWatch(p); },
     sweepRun(times: number[], budget?: number) { return sweep!.run(times, budget); },
-    sweepReport(lim?: ToneLimits) { const r = sweep!.report(lim); sweep!.dispose(); sweep = null; return r; },
+    sweepReport(lim?: Partial<ToneLimits>) { const r = sweep!.report(lim); sweep!.dispose(); sweep = null; return r; },
     /**
      * Render [from, to) at fps and stream the raw frames (`format`) over a WebSocket (engine/framestream.ts, `lanes`
      * connections: frame n is on n % lanes). Returns when all frames were handed on, with a histogram of sub-frames per

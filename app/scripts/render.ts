@@ -14,8 +14,8 @@
 // 检查（都可以加 --from、--to 只查一段）
 //   framing:  [--step 0.25] [--safe 22] [--out ../out/qa/framing.json]     字和登记过的主体有没有出画面、被图层边裁掉、贴着边；有就退出码 1
 //   glyphs:   [--step 0.1]     用的字体里没有的字（Canvas2D 会悄悄换成系统字体，轮廓字空白）；有就退出码 1
-//   tone:     [--n 5] [--black 0.06] [--white 0.8] [--out ../out/qa/tone.json]     发灰的条目：黑位抬高（最暗的 1% 高过 --black）、高光不到顶
-//             （最亮的 1% 低于 --white）。黑边、细小的亮字不算；夜景、雾天本来就这样。--query grade=off 看没调过的
+//   tone:     [--n 5] [--black 0.06] [--white 0.8] [--out ../out/qa/tone.json]     每个条目的明暗，标出发灰的：暗部浮起来、明暗挤在一起，颜色又淡。
+//             夜景、剪影、过曝、浅色底不算；写了 --black / --white 就只照这两条线卡（最暗的 1%、最亮的 1%）。--query grade=off 看没调过的
 //   curves:   [--step 0.05] [--out ../out/qa/curves]     可拖的关键帧轨道（kfe）画成图：值、速度、拍点、切点，每段是快出慢停还是对称缓动
 //   cues:     [--out ../out/qa/cues.json]     场景登记的卡点和切点，给 tools/qa/cuecheck.py
 //   track:    [--fps 30] [--out ../out/qa/track.json]     主要元素每帧在哪（Scene.track），给 tools/qa/trackcheck.py

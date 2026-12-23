@@ -53,10 +53,22 @@ test('从黑到白的渐变：分位对得上，不报', () => {
   expect(toneIssues(t)).toEqual([]);
 });
 
-test('压成灰的画面两样都报；只抬了黑位的只报黑位', () => {
-  const both = toneIssues(toneOf([frame((x) => 60 + Math.round((x / (W - 1)) * 90))], W, H)!);
-  expect(both.length).toBe(2); expect(both[0]).toContain('黑位抬高'); expect(both[1]).toContain('高光不到顶');
-  expect(toneIssues(toneOf([frame((x) => 40 + Math.round((x / (W - 1)) * 215))], W, H)!).length).toBe(1);
+const ramp = (a: number, b: number) => toneOf([frame((x) => a + Math.round((x / (W - 1)) * (b - a)))], W, H)!;
+test('压成灰的画面两样都报；只是暗部浮起来的只报暗部', () => {
+  const both = toneIssues(ramp(60, 150));
+  expect(both.length).toBe(2); expect(both[0]).toContain('暗部浮起来'); expect(both[1]).toContain('挤在一起');
+  expect(toneIssues(ramp(30, 200)).length).toBe(1);
+});
+test('本来就暗、就亮、就浓的不算发灰', () => {
+  const lit = (share: number, dark: number, bright: number) => toneOf([frame((x) => (x < W * share ? bright : dark + (x % 7)))], W, H)!;
+  expect(toneIssues(lit(0.05, 8, 104))).toEqual([]);                       // 夜景：大片压暗，边光只到 0.4
+  expect(toneIssues(lit(0.3, 42, 255))).toEqual([]);                        // 放射光：底子跟着亮，亮部到顶
+  expect(toneIssues(ramp(215, 240))).toEqual([]);                           // 浅色底的海报
+  const red = new Uint8Array(W * H * 4); for (let o = 0; o < red.length; o += 4) { red[o] = 200; red[o + 1] = 40; red[o + 2] = 30; red[o + 3] = 255; }
+  expect(toneIssues(toneOf([red], W, H)!)).toEqual([]);                     // 一整块红
+});
+test('写了线就只照线卡', () => {
+  expect(toneIssues(ramp(8, 104), { white: 0.8 }).join()).toContain('高光不到顶'); expect(toneIssues(ramp(60, 255), { black: 0.06 }).join()).toContain('黑位抬高');
 });
 
 test('遮幅的黑边、细小的亮字不算：不会把抬高的黑位和不到顶的高光盖住', () => {

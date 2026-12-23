@@ -7,7 +7,7 @@ import { brief, ContextLost } from './frames';
 import { dropSceneErrors, makeDir, middle, num, outFile, pass, range, timeline, type Command, type Job } from './job';
 import { framing, glyphs, look, scan } from './review';
 import { contactSheet } from './sheet';
-import { TONE_LIMITS, toneIssues, type Tone } from '../src/engine/tone';
+import { toneIssues, type Tone, type ToneLimits } from '../src/engine/tone';
 
 declare const window: any; // page.evaluate 里跑的那几段用：__pdoom 是 main.ts 的导出接口
 
@@ -141,7 +141,7 @@ const track: Command = async (job) => {
 
 /** 每个条目量几帧明暗，打印一张表，发灰的标出来。 */
 const tone: Command = async (job) => {
-  const { from, to } = await range(job), lim = { black: num(job, 'black', TONE_LIMITS.black), white: num(job, 'white', TONE_LIMITS.white) }, n = Math.max(1, Math.round(num(job, 'n', 5)));
+  const { from, to } = await range(job), lim: Partial<ToneLimits> = { ...(job.opt('black') ? { black: num(job, 'black', 0) } : {}), ...(job.opt('white') ? { white: num(job, 'white', 0) } : {}) }, n = Math.max(1, Math.round(num(job, 'n', 5)));
   const rows: { id: string; start: number; end: number; times: number[]; tone: Tone | null; issues: string[] }[] = [], pc = (v: number) => v.toFixed(2).padStart(6);
   job.out(`${'条目'.padEnd(14)}${'时间'.padEnd(16)}最暗1%   5%   中位   95%  最亮1%  色度`);
   for (const e of (await timeline(job)).filter((x) => x.end > from && x.start < to)) {

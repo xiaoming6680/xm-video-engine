@@ -187,7 +187,7 @@ export class Sweep {
   }
 
   /** 查出来的问题。`lim`：发灰的线。 */
-  report(lim?: ToneLimits): SweepReport {
+  report(lim?: Partial<ToneLimits>): SweepReport {
     const s = this.shots.sort((a, b) => a.t - b.t), W = PW / SCALE, H = PH / SCALE, safe = this.o.safe;
     const errors: SweepReport['errors'] = [], out: SweepReport['out'] = [], flat: SweepReport['flat'] = [];
     // 相邻两次隔得不比平时远，就算连着的一段
