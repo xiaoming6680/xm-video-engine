@@ -277,7 +277,7 @@ export class Engine {
     // ?post=riso:1,risoInks:1 — post parameters over every scene's own (trying a look on any scene)
     for (const kv of (q?.get('post') ?? '').split(',').filter(Boolean)) {
       const [k, v] = kv.split(':');
-      if (k && v !== undefined && k in DEFAULT_POST) (this.urlPost as any)[k] = +v;
+      if (k && v !== undefined && typeof DEFAULT_POST[k as keyof PostParams] === 'number') (this.urlPost as any)[k] = +v;
     }
     this.ctx = { renderer: this.renderer, audio: this.audio, lyrics: this.lyrics, comp: this.comp, W, H, id: '', params: {}, start: 0, end: 0, takeGrade: () => { throw new Error('takeGrade 只能在场景里用'); } };
     this.post = new Post();

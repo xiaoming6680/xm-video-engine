@@ -148,7 +148,7 @@ export function hasGlyph(face: string, ch: string): boolean | null {
 /** 用这个字体写 ch 时，画出来的是引擎的字形吗：字体自己有，或它的中文替身有。不是引擎登记的字体查不了，算有。 */
 export const canDraw = (face: string, ch: string): boolean => hasGlyph(face, ch) !== false || hasGlyph(cjkFor(face), ch) === true;
 
-/** Set by the glyph check (glyphcheck.ts): called for every outline glyph the family and its stand-in both lack. */
+/** Set by the glyph check (framewatch.ts): called for every outline glyph the family and its stand-in both lack. */
 export const outlineMiss: { hook: ((ch: string, family: string) => void) | null } = { hook: null };
 
 /** opentype.js Font for outline work (lazy-parsed). Takes 'Family@weight' too: the font is the same, the weight is picked per glyph (glyphCommands). */

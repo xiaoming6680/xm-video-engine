@@ -97,7 +97,7 @@ function setupExport() {
     height: PH,
     format: frameFormat(PW),
     // 只算有画面的条目：效果条（effects）和只画字的字层（words）的起点都不是切点，也不单独量明暗
-    get timeline() { return TIMELINE.filter((e) => e.load && !(e as { words?: boolean }).words).map(({ id, start, end }) => ({ id, start, end })); },
+    get timeline() { return TIMELINE.filter((e) => e.load && !e.words).map(({ id, start, end }) => ({ id, start, end })); },
     /**
      * null while the WebGL context is fine; once the browser took it away (VRAM ran out, a driver reset), the song time
      * being rendered then (NaN if unknown), also when it has come back since. GPU calls on a lost context do nothing
