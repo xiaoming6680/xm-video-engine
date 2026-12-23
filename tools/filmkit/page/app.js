@@ -5,12 +5,10 @@ import { icon } from './icons.js';
 import { current, pour, warm } from './liquid.js';
 import { Player } from './player.js';
 import { Timeline } from './timeline.js';
+import { $, hint, hud, make, MUTE, near, remember, toast } from './ui.js';
 
-const $ = (id) => document.getElementById(id), MUTE = new URLSearchParams(location.search).has('mute');      // ?mute：自动测试时不出声
 const KEEP = '保留', TAGS = [KEEP, '过快', '过慢', '未卡拍', '看不清', '被遮挡', '生硬', '单调', '杂乱', '粗糙'];
-const OPEN = ['draft', 'open', 'done'], near = (x, a, b) => Math.min(b, Math.max(a, x));
-const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem(`film.${k}`); localStorage.setItem(`film.${k}`, v); } catch { /* 浏览器不让存就不记 */ } return null; };
-const make = (tag, cls, ...kids) => { const x = document.createElement(tag); if (cls) x.className = cls; x.append(...kids); return x; };
+const OPEN = ['draft', 'open', 'done'];
 
 const ui = { seg: null, form: null, focus: null, submitted: false, fresh: false, undo: [], redo: [] };
 let S, film, player, line;
@@ -46,36 +44,6 @@ function todo() {
   if (!out.length) for (const s of S.segments) if (!status(s)[0] && covers(v, s)) out.push({ kind: 'seg', id: s.id, t: s.t0 });
   return out.sort((a, b) => a.t - b.t);
 }
-
-// ---------------------------------------------------------------- 提示
-let toastTimer = 0, hudTimer = 0;
-function toast(text, action, run, ms = 5000) {
-  const box = $('toast');
-  box.replaceChildren(make('span', '', text));
-  if (action) { const b = make('button', 'fill', action); b.onclick = () => { box.hidden = true; run(); }; box.append(b); }
-  box.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { box.hidden = true; }, ms);
-}
-/** 画面上闪一下的状态：切了版本、改了倍速。 */
-function hud(text) { const x = $('hud'); x.textContent = text; x.classList.add('show'); clearTimeout(hudTimer); hudTimer = setTimeout(() => x.classList.remove('show'), 700); }
-/** 悬停提示：说明，加快捷键。 */
-const hint = (el, text, key = '') => { el.dataset.tip = text; el.dataset.key = key; el.setAttribute('aria-label', text); };
-let tipTimer = 0;
-addEventListener('pointerover', (e) => {
-  const el = e.target.closest?.('[data-tip]'), box = $('tip');
-  clearTimeout(tipTimer);
-  if (!el || e.pointerType === 'touch') { box.hidden = true; return; }
-  const show = () => {
-    if (!el.isConnected || el.getAttribute('aria-expanded') === 'true') return;
-    box.replaceChildren(make('span', '', el.dataset.tip), ...(el.dataset.key ? [make('kbd', '', el.dataset.key)] : []));
-    box.hidden = false;
-    const r = el.getBoundingClientRect(), up = r.top > 90;
-    box.style.left = `${near(r.x + r.width / 2, box.offsetWidth / 2 + 8, innerWidth - box.offsetWidth / 2 - 8)}px`;
-    box.style.top = up ? `${r.top - box.offsetHeight - 9}px` : `${r.bottom + 9}px`;
-  };
-  if (box.hidden) tipTimer = setTimeout(show, 450); else show();                        // 已经在看提示了，换下一个不用再等
-});
-addEventListener('pointerdown', () => { clearTimeout(tipTimer); $('tip').hidden = true; }, true);
 
 // ---------------------------------------------------------------- 做一件事：记进撤销
 /** 改几处（picks、comments：改完的样子），说得出名字，能撤销、能重做。t 是在哪一刻，撤销时画面跳过去让人看见。 */

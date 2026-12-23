@@ -3,6 +3,8 @@
   python <引擎>/tools/film.py review [out/v2.mp4] [--note 改了什么] [--fix c3="标题晚 0.3 秒进" …]
       给人看一版，一条命令做完：没分过段先分段 → 收进来（不写视频就收 out/ 里最新的，收过的跳过）→ 开审片页 → 打印链接 → 等人提交 → 打印这一轮的意见。
       放后台跑：人提交了它就结束，输出就是意见。--wait 分钟（默认 120）等满了退出码 3，再敲一遍接着等；--no-wait 只开页面；--open 顺便在这台电脑的浏览器里打开
+  python <引擎>/tools/film.py listen
+      给人听一遍分析得对不对：几秒打开一个网页，放歌的同时叠上节拍声，速度、强拍、段落、歌词时间不对的人当场就改好，改完自动重跑分析。也是等人确认了才结束
   python <引擎>/tools/film.py feedback [第几轮]                                                        # 再看一遍意见（默认最近一轮），给指着画面说的那几条截图
   python <引擎>/tools/film.py fix v4 c3="图标先进，标题晚 0.3 秒" c5="…"                                # 说明每条意见怎么改的，人在页面上逐条验收
 
@@ -42,7 +44,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent / "qa")]
 from ffmpeg_path import FFMPEG, MediaError, cli  # noqa: E402
-from filmkit import feedback, server  # noqa: E402
+from filmkit import feedback, server, song  # noqa: E402
 from filmkit.changes import BLOCK, RATE, changed, guard  # noqa: E402
 from filmkit.collect import config_range, make_proxy, media, new_id, pick_offset, snapshot, strip  # noqa: E402
 from filmkit.store import CACHE, CODE, FILM, MEDIA, ROOT, STATE, NoFilm, edit, latest, load, mmss, now, rel, save, version  # noqa: E402
@@ -535,6 +537,28 @@ def tell(n):
     print(feedback.text(s, r))
 
 
+def cmd_listen(a):
+    if not (ROOT / "data/audio.json").exists():
+        sys.exit("歌还没分析，先跑 analysis/run.py 歌.flac")
+    if song.heard() and not a.again:
+        print("现在这份分析已经确认过了。想再听一遍加 --again")
+        return
+    url = f"http://127.0.0.1:{open_page(a.port)}/listen.html"
+    print(f"听歌确认：{url}\n把这个链接发给做片的人：放歌听一遍，节拍声落在鼓点上就点确认；不对的当场能改。", flush=True)
+    if a.open:
+        webbrowser.open(url)
+    if a.no_wait:
+        return
+    print("等对方确认……\n", flush=True)
+    h = song.wait(a.wait * 60)
+    if not h:
+        print("还没有确认。页面还开着，再敲一遍 listen 接着等")
+        sys.exit(3)
+    d = song.summary()
+    print(f"确认了：{d['bpm']:.2f} 拍/分，第一个强拍在 {d['first']:.2f} 秒" + (f"。对方改了{'、'.join(h['changed'])}，分析已经重跑" if h["changed"] else "，分析没有要改的"))
+    print("段落：" + "  ".join(f"{s['name'] or '（没有名字）'} {mmss(s['start'])}" for s in d["sections"]))
+
+
 def cmd_feedback(a):
     s = load()
     if not s["rounds"]:
@@ -546,7 +570,6 @@ def cmd_feedback(a):
 
 
 def cmd_page(a):
-    load()
     server.serve(a.port, a.idle, lambda url: print(f"审片页：{url}　选择和意见存 film/film.json。关掉就断，页面会自己重试保存", flush=True))
 
 
@@ -569,6 +592,7 @@ def main():
     sub("review", cmd_review, arg("video", nargs="?", default="", help="给人看的这一版；不写就是 out/ 里最新的"), vid, offset, arg("--note", default="", help="这一版改了什么"),
         arg("--fix", nargs="+", default=[], metavar="c3=怎么改的", help="上一轮的意见各自怎么改的"), arg("--wait", type=float, default=120, help="最多等几分钟（默认 120）"),
         arg("--no-wait", action="store_true", help="只开页面，不等"), arg("--open", action="store_true", help="在这台电脑的浏览器里打开"), port)
+    sub("listen", cmd_listen, arg("--again", action="store_true", help="确认过了也再听一遍"), arg("--wait", type=float, default=120), arg("--no-wait", action="store_true"), arg("--open", action="store_true"), port)
     sub("feedback", cmd_feedback, arg("round", nargs="?", type=int, default=0, help="第几轮，默认最近一轮"))
     sub("fix", cmd_fix, ver, arg("what", nargs="+", metavar="c3=怎么改的"))
     sub("init", cmd_init, *cuts, arg("--song", default=""))

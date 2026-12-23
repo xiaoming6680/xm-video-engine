@@ -1,12 +1,15 @@
 """审片页的服务。只监听 127.0.0.1；只给 film.json 里登记过的片子和 page/ 里的文件，不接受路径。
 
-  GET  /                         页面；/style.css、/app.js…… 是 page/ 里的文件
+  GET  /                         审片页；/listen.html 听歌确认；/style.css、/app.js…… 是 page/ 里的文件
+  GET  /api/who                  是哪个项目的
   GET  /api/state                film.json，外加项目名、小节线、有没有 Agent 在等
   GET  /api/rev                  film.json 改过没有：页面隔一会儿问一次，新版来了自己更新
   GET  /peaks                    歌的响度，时间轴上画波形
   GET  /m?v=v3  /src?v=v3  /t?t=t01  /strip?v=v3      代理、原片、方向参考、每秒一格的缩略图
   POST /api/save  {picks, comments, targets, overall}  按项合并，只收人能改的字段
   POST /api/submit  {v, approve_rest}                  提交这一轮
+  GET  /api/song、/song、/stem?k=drums、/peaks?whole=1   听歌确认要的：分析结果、歌、单独一轨、整首的波形
+  POST /api/song  {bpm, first, sections, lyrics, done}  人当场改的，写回去、重跑分析（song.py）
 """
 import json
 import mimetypes
@@ -23,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ffmpeg_path import MediaError  # noqa: E402
 
-from . import collect, feedback, store  # noqa: E402
+from . import collect, feedback, song, store  # noqa: E402
 from .store import CACHE, ROOT, edit, load  # noqa: E402
 
 PAGE = Path(__file__).resolve().parent / "page"
@@ -34,21 +37,24 @@ BUCKETS = 2400                                              # 波形分成几格
 _making = threading.Lock()                                  # 缩略图一次做一张
 
 
-def peaks() -> bytes:
-    """歌的响度，0–255，等分成 BUCKETS 格（film.json 的 range 那一段）。算一次存着。没有歌或者读不了是空的。"""
-    s = load()
-    song = ROOT / s["song"] if s.get("song") else None
-    if not song or not song.exists():
+def peaks(whole=False) -> bytes:
+    """歌的响度，0–255，等分成 BUCKETS 格（film.json 的 range 那一段，whole 是整首）。算一次存着。没有歌或者读不了是空的。"""
+    if whole:
+        track, span = song.file(), [0.0, song.summary()["duration"]]
+    else:
+        s = load()
+        track, span = ROOT / s["song"] if s.get("song") else None, s["range"]
+    if not track or not track.exists():
         return b"[]"
-    out, key = CACHE / "peaks.json", [song.stat().st_mtime_ns, s["range"]]
+    out, key = CACHE / ("peaks.song.json" if whole else "peaks.json"), [track.stat().st_mtime_ns, span]
     if out.exists() and (old := json.loads(out.read_text(encoding="utf-8")))["key"] == key:
         return json.dumps(old["peaks"]).encode()
     import numpy as np
     sr = 8000
-    x = collect.pcm(song, sr)
+    x = collect.pcm(track, sr)
     if x is None:
         return b"[]"
-    e = np.linspace(s["range"][0] * sr, s["range"][1] * sr, BUCKETS + 1).astype(int)
+    e = np.linspace(span[0] * sr, span[1] * sr, BUCKETS + 1).astype(int)
     lv = np.array([np.sqrt(np.mean(c * c)) if len(c := x[max(a, 0):max(b, 0)]) else 0.0 for a, b in zip(e, e[1:])])
     p = (np.sqrt(lv / max(lv.max(), 1e-9)) * 255).astype(int).tolist()
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -121,6 +127,14 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
         try:
+            if u.path == "/api/who":
+                return self.json({"name": ROOT.name})
+            if u.path == "/api/song":
+                return self.json(song.summary())
+            if u.path == "/song":
+                return self.media(song.file() or ROOT / "没有")
+            if u.path == "/stem":
+                return self.media(song.stem(q.get("k", "")) or ROOT / "没有")
             if u.path == "/api/rev":
                 return self.json({"rev": str(store.rev()), "waiting": feedback.waiting()})
             if u.path == "/api/state":
@@ -128,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
                 s = load()
                 return self.json({**s, "rev": r, "name": ROOT.name, "bars": bars(s), "waiting": feedback.waiting()})
             if u.path == "/peaks":
-                return self.send(200, peaks())
+                return self.send(200, peaks("whole" in q))
             if u.path in ("/m", "/src", "/strip"):
                 v = store.version(load(), q.get("v", ""))
                 if not v:
@@ -147,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404, b"{}")
         except store.NoFilm:
             self.json({"error": "尚未建立 film/film.json"}, 404)
-        except MediaError as e:
+        except (MediaError, ValueError) as e:
             self.json({"error": str(e)}, 500)
 
     def media(self, p: Path):
@@ -200,14 +214,16 @@ class Handler(BaseHTTPRequestHandler):
                 with edit() as s:
                     merge(s, body)
                 return self.json({"ok": True, "rev": str(store.rev())})
+            if self.path == "/api/song":
+                return self.json(song.apply(body))
             if self.path == "/api/submit":
                 with edit() as s:
                     r = feedback.submit(s, str(body.get("v") or ""), bool(body.get("approve_rest")))
                 s = load()
                 threading.Thread(target=feedback.stills, args=(s, r), daemon=True).start()
                 return self.json({"ok": True, "rev": str(store.rev()), "n": r["n"], "waiting": feedback.waiting(), "text": feedback.text(s, r)})
-        except (ValueError, TypeError, AttributeError, KeyError) as e:
-            return self.json({"error": f"看不懂这个请求：{e}"}, 400)
+        except (ValueError, TypeError, AttributeError, KeyError, IndexError) as e:
+            return self.json({"error": str(e) if self.path == "/api/song" else f"看不懂这个请求：{e}"}, 400)
         self.send(404, b"{}")
 
 
@@ -223,9 +239,8 @@ def running() -> int | None:
     try:
         port = json.loads(INFO.read_text(encoding="utf-8"))["port"]
         c = HTTPConnection("127.0.0.1", port, timeout=3)
-        c.request("GET", "/api/state")
-        r = json.loads(c.getresponse().read())
-        return port if r.get("name") == ROOT.name and r.get("rev") else None
+        c.request("GET", "/api/who")
+        return port if json.loads(c.getresponse().read()).get("name") == ROOT.name else None
     except (OSError, ValueError, KeyError, HTTPException):
         return None
 

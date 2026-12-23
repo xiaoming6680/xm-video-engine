@@ -104,7 +104,7 @@ try {
   const first: string = await see('data.S.comments.filter((c) => c.state === "done").sort((a, b) => a.t - b.t)[0].id');
   check('N：换成新版，从最早的一条意见开始，在那里循环播放', await see('ui.focus.id') === first && await see('!!player.loop'), await see('[ui.focus, player.main?.v.id]'));
   for (let i = 0; i < 4 && await see('ui.focus?.id !== "c1"'); i++) { await key('n'); await wait(500); }
-  check('验收时看得到处理说明', await see('/字号加大一倍/.test(document.querySelector("#check").textContent)'));
+  check('验收时看得到处理说明', await until('/字号加大一倍/.test(document.querySelector("#check").textContent)', 3000));
   await until('player.other?.v.id === "v1"', 3000); await p.keyboard.down('b'); await wait(80);
   check('按住 B：看到提意见时的那一版', await see('document.querySelector("#frame").classList.contains("peek") && getComputedStyle(document.querySelector("video.other")).opacity === "1"'));
   await p.keyboard.up('b'); await key('a'); await wait(300);
