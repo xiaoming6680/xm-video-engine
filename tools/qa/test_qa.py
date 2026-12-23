@@ -87,7 +87,7 @@ class FlashTest(unittest.TestCase):
         out = flash_detail(ys, self.fps, 3)
         self.assertEqual(len([x for x in out if "起一秒" in x]), 1)
         self.assertRegex(out[0], r"^1\.\d\ds（第 \d+ 帧）起一秒：左上 [\d.]+ 次。左上：$")
-        self.assertIn("  第 60→66 帧 变暗 0.60→0.05", "\n".join(flash_detail(ys, self.fps)))
+        self.assertIn("  第 65→66 帧 变暗 0.60→0.05", "\n".join(flash_detail(ys, self.fps)))
         self.assertIn("还有", out[-1])
 
 

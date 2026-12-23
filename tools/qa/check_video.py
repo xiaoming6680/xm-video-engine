@@ -28,7 +28,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG, MediaError, cli, probe, stream  # noqa: E402
+from ffmpeg_path import FFMPEG, FFPROBE, MediaError, cli, probe, stream  # noqa: E402, F401（FFPROBE 给 import 这个模块的脚本用）
 from frames import iter_frames, video  # noqa: E402
 from framescan import REGION, Scan, luma_of, scan  # noqa: E402
 from project_config import video_start  # noqa: E402
@@ -133,6 +133,8 @@ def flash_detail(ys: np.ndarray, fps: float, most: int = 10) -> list[str]:
         seen = [(a, b) for a, b in changes(y) if f0 <= b < f0 + round(fps)]
         out.append(f"{t:.2f}s（第 {f0} 帧）起一秒：" + "，".join(f"{k} {who[k]:g} 次" for k in cols if k in who) + f"。{worst}：")
         for a, b in seen[:most]:
+            still = np.abs(y[a:b] - y[a]) <= 0.15 * abs(y[b] - y[a])
+            a += int(np.flatnonzero(still)[-1])                    # 停着没变的那几帧跳过，从真正开始变的那一帧写起
             out.append(f"  第 {a}→{b} 帧 {'变亮' if y[b] > y[a] else '变暗'} {y[a]:.2f}→{y[b]:.2f}")
         if len(seen) > most:
             out.append(f"  ……还有 {len(seen) - most} 次（--flash-all 全列）")
