@@ -19,7 +19,7 @@
 // goes. Leftovers of older runs (out/<name>.seg held): bun scripts/kill-render.ts.
 import path from 'node:path';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { checkArgs, config, findFfmpeg, killTree, lockRender, orExit, watchShells } from './common';
+import { AAC, checkArgs, config, findFfmpeg, killTree, lockRender, orExit, watchShells } from './common';
 
 const argv = process.argv.slice(2);
 // this script's own options; the others go on to every chunk's render.ts
@@ -151,7 +151,7 @@ const dur = ((nEnd - n0) / FPS).toFixed(4), gain = +opt('gain', '0')!; // (--gai
 const audio = [opt('af', config.AUDIO_FILTER ?? ''), gain && `volume=${gain}dB`, 'apad', `atrim=0:${dur}`].filter(Boolean).join(',');
 const ff = Bun.spawn([findFfmpeg(), '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list,
   '-ss', String(n0 / FPS), '-t', dur, '-i', SONG ? path.join(ROOT, SONG, 'song.wav') : path.join(ROOT, config.AUDIO), '-filter_complex', `[1:a]${audio}[a]`,
-  '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart', out], { stdout: 'inherit', stderr: 'inherit' });
+  '-map', '0:v', '-map', '[a]', '-c:v', 'copy', ...AAC, '-movflags', '+faststart', out], { stdout: 'inherit', stderr: 'inherit' });
 kids.add(ff.pid);
 await ff.exited;
 kids.delete(ff.pid);

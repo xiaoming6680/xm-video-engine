@@ -141,6 +141,12 @@ export function parseSamples(text: string, auto = { min: 4, max: 324, tol: 3 }):
   if (!/^[1-9]\d*$/.test(text)) throw new Error(`--samples 后面写一个正整数，或 auto，写的是「${text}」`);
   return +text;
 }
+/**
+ * 编 AAC 的参数，和 tools/ffmpeg_path.py 的 AAC 一样。关掉强度立体声（aac_is：高频只存一路，两个声道都用它）和噪声替代（aac_pns：高频的噪声
+ * 不存，放的时候现造）：320k 用不着靠它们省地方，开着的话响的歌编完真峰值会凭空涨 2–4 dB，关了只涨 0.7 dB 左右。
+ */
+export const AAC = ['-c:a', 'aac', '-aac_coder', 'fast', '-aac_is', '0', '-aac_pns', '0', '-b:a', '320k'];
+
 /** 参数写错这类人能看懂的错：只打一行说明就退出（退出码 2），不打调用栈。 */
 export function orExit<T>(f: () => T): T {
   try { return f(); } catch (e) { console.error((e as Error).message); process.exit(2); }

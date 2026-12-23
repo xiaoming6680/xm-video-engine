@@ -46,7 +46,7 @@
 import { chromium, type Page } from 'playwright-core';
 import { mkdirSync as mkdirSync0, existsSync } from 'node:fs';
 import path from 'node:path';
-import { checkArgs, config, findFfmpeg, findServe, frameNames, killTree, lockRender, orExit, parseSamples, parseTimes, watchParents, watchShells } from './common';
+import { AAC, checkArgs, config, findFfmpeg, findServe, frameNames, killTree, lockRender, orExit, parseSamples, parseTimes, watchParents, watchShells } from './common';
 import { brief, ContextLost, grabber } from './frames';
 import { serve } from './serve';
 import { TONE_LIMITS, toneIssues, type Tone } from '../src/engine/tone';
@@ -282,7 +282,7 @@ async function video(page: Page, from: number, to: number, fps: number, out: str
   args.push('-vf', 'vflip,scale=out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709', '-c:v', 'libx264', '-preset', opt('preset', quick ? 'veryfast' : 'slow')!, '-crf', crf, '-pix_fmt', 'yuv420p', ...(quick ? [] : ['-tune', 'grain']), '-x264-params', opt('x264', 'aq-mode=3')!);
   // audio filters: --af, else src/config.ts AUDIO_FILTER, else none (a hot master: see the AUDIO_FILTER example)
   const af = opt('af', config.AUDIO_FILTER ?? '')!;
-  if (!flag('noaudio')) args.push(...(af ? ['-af', af] : []), '-c:a', 'aac', '-b:a', '320k', '-shortest');
+  if (!flag('noaudio')) args.push(...(af ? ['-af', af] : []), ...AAC, '-shortest');
   args.push('-movflags', '+faststart', out);
   const ff = Bun.spawn(args, { stdin: 'pipe', stdout: 'inherit', stderr: 'inherit' });
   kids.add(ff.pid);
