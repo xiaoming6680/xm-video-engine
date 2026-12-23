@@ -128,6 +128,30 @@ class Api(unittest.TestCase):
                     self.assertIn(word, mods)
 
 
+class Forward(unittest.TestCase):
+    """转给 app/ 里的脚本：相对路径按敲命令的地方算；歌没分析先拦下来。"""
+
+    def test_out_is_relative_to_where_you_are(self):
+        with tempfile.TemporaryDirectory(prefix="片!") as t:
+            root = Path(t).resolve()
+            for rel in ("app/scripts/render.ts", "app/src/timeline.ts", "app/node_modules/x"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text("", encoding="utf-8")
+            old, ran = Path.cwd(), []
+            os.chdir(root)
+            self.addCleanup(os.chdir, old)
+            try:
+                with mock.patch.object(commands, "sh", lambda cmd, cwd, **k: ran.append([str(c) for c in cmd]) or 0):
+                    self.assertEqual(out(commands.Mv().render, ["--out", "out/v1.mp4"])[0], 2)      # 歌还没分析
+                    (root / "data").mkdir()
+                    (root / "data/audio.json").write_text("{}", encoding="utf-8")
+                    self.assertEqual(out(commands.Mv().render, ["--out", "out/v1.mp4"])[0], 0)
+            finally:
+                os.chdir(old)
+            self.assertEqual(len(ran), 1)
+            self.assertEqual(ran[0][ran[0].index("--out") + 1], str(root / "out/v1.mp4"))
+
+
 class Entry(unittest.TestCase):
     """各家 Agent 的入口。"""
 

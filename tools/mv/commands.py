@@ -70,7 +70,8 @@ class Mv:
             return 2
         if not (app / "node_modules").is_dir() and sh([doctor._bun(), "install"], app):
             return 1
-        return sh([doctor._bun(), *cmd], app)
+        # 脚本在 app/ 里跑；写了相对路径的 --out 按敲命令的地方算，不然片子会跑进 app/out/
+        return sh([doctor._bun(), *(str(Path(c).resolve()) if i and cmd[i - 1] == "--out" else c for i, c in enumerate(cmd))], app)
 
     # ---- 命令
     def doctor(self, a: list[str]) -> int:
