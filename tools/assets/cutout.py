@@ -52,6 +52,8 @@ def run(name, margin=24):
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):
+        _s.reconfigure(encoding="utf-8", errors="replace")      # Windows 的管道默认 GBK，Agent 读到的是乱码
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="+", help="art/raw/ 里的文件名（不带 .png）")
     for n in ap.parse_args().names:

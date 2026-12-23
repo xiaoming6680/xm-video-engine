@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ffmpeg_path import FFMPEG, cli, duration  # noqa: E402
+from ffmpeg_path import AAC, FFMPEG, cli, duration  # noqa: E402
 
 
 def main() -> None:
@@ -55,7 +55,7 @@ def main() -> None:
                     "-filter_complex", f"[0:v]{','.join(vf)}[v];{audio}", "-map", "[v]", "-map", "[a]",
                     "-c:v", "libx264", "-preset", "slow", "-crf", a.crf, "-maxrate", a.maxrate, "-bufsize", "60M",
                     "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", a.fps,
-                    "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-t", f"{dur:.4f}",
+                    *AAC, "-b:a", "320k", "-ar", "48000", "-t", f"{dur:.4f}",
                     "-movflags", "+faststart", a.out], check=True)
     print(a.out, f"{dur:.3f} s")
 

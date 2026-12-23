@@ -3,11 +3,14 @@
 看懂原片：
   python tools/ref.py pull refs/参考.mp4                       # 整片解成原尺寸逐帧图 refs/参考/frames/00000.jpg …（先打印要占多少空间），一张张看
   python tools/ref.py shots refs/参考.mp4                      # 切点表 refs/参考/shots.json：每个镜头从哪到哪、怎么切过来，切过来以后亮度、清晰度、饱和度各用几帧回到平稳
+  python tools/ref.py cuts refs/参考.mp4                       # 切点核对：切点前后几帧更像哪一镜，列出可能差一两帧的
+  python tools/ref.py beats refs/参考.mp4 [--from 40 --to 60]   # 换镜前后每帧的读数：去色多少、黑位压多少、网点、噪点，和全片有没有成套的做法
   python tools/ref.py look refs/参考.mp4 470:476 [--box 600,200,1300,600] [--gamma 0.6] [--gain 1.5] [--chan r] [--ruler] [--pt 640,360]
       # 任意几帧排成大图：裁一块、提亮暗部、单看一个通道、画坐标刻度（刻度是原片像素，直接读位置和大小）；--pt 打印这个点每一帧的颜色
 做的时候对照（我们这边 --ours 可以是视频、render.ts stills 的静帧目录、一张图；不给就让 app 现出静帧，--query / --only / --samples 传给它）：
   python tools/ref.py pair refs/参考.mp4 470:490:4 --ours out/v3.mp4 [--box …] [--diff] [--side]    # 同一刻上原片、下我们
   python tools/ref.py pair refs/参考.mp4 shots --ours out/v3.mp4        # 每个镜头取中间一帧，全片一览；cuts:40s:60s 是这段里每个切点前后各两帧
+  python tools/ref.py sweep refs/参考.mp4 --ours out/v3.mp4             # 逐帧比五个数（高光颜色、清晰度、平均亮度、反差、字的亮度），差得多的按镜头列出来
   python tools/ref.py tone refs/参考.mp4 --ours out/v3.mp4 [--fit]      # 逐镜头比亮度分位和色度；--fit 求调色曲线写进 app/src/grade.json
   python tools/ref.py motion refs/参考.mp4 --ours out/v3.mp4 [--bar 1.6 | --seg 副歌:40:8] [--step 2] [--flow]    # 逐段比镜头里动了多少，出曲线图
   python tools/ref.py video refs/参考.mp4 --ours out/v3.mp4 [--from 40 --to 48] [--loops 1 --slow 0]              # 带原声的左右并排视频
@@ -15,9 +18,12 @@
 
 <帧段>：470（帧号，从 0 数）、470:490（到 490 为止，含）、470:490:4（隔 4 帧）、19.6s、19.6s:20.4s（秒）、shots（每个镜头中间一帧）、
 cuts（每个切点前后各两帧；这两个后面可以加 :起:止 只看一段），逗号隔开可以混写。
-帧段里的帧号和秒都是原片的；motion、video 的 --from / --to / --seg 是歌曲的秒，两边从头对齐时没有区别。不是从头对齐时：--ref-start 是歌曲第 0 秒
+帧段里的帧号和秒、sweep / cuts / beats 的 --from / --to 都是原片的；motion、video 的 --from / --to / --seg 是歌曲的秒，两边从头对齐时没有区别。不是从头对齐时：--ref-start 是歌曲第 0 秒
 对应原片第几秒，--ours-start 是我们那支视频的第 0 秒是歌曲第几秒（默认读 app/src/config.ts 的 VIDEO_START）。
 颜色、帧号都按片子自己的来（tools/qa/frames.py）；24 帧的原片和 60 帧的成片按时刻对齐：原片这一帧出现的那一刻，我们屏幕上是什么。
+
+sweep 列出来的先用 pair 放大看：人物、道具本来就画得不一样，只当线索，不照着数字一帧帧补。beats 是拿来看懂手法的（比如「切过来先灰两帧、
+再从右边揭开颜色」），看懂了用自己的关键帧重做，不把逐帧读数烘进成片。
 
 tone 只看分布，不预设原片更艳还是更灰。--fit 写的键是镜头起始时间（歌曲秒），要和时间线条目的起始时间对得上；时间线不是照原片切点排的，
 先 bun scripts/render.ts cues，再加 --cues out/qa/cues.json，改用条目 id 当键。曲线管整幅、字也在里面，怎么只调画面见 app/src/engine/grade.ts。
@@ -39,6 +45,7 @@ import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 
 import cv2
@@ -47,10 +54,14 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
 import motion  # noqa: E402
+import pulse as P  # noqa: E402
 import shots as S  # noqa: E402
+import sweep as W  # noqa: E402
 import tone as T  # noqa: E402
-from ffmpeg_path import FFMPEG, find_bun  # noqa: E402
-from frames import MediaError, begin_sequence, cli, decode_audio, extract, finish_sequence, font, frames_at, imread, label, sheet, video, watch  # noqa: E402
+import encode  # noqa: E402
+from ffmpeg_path import find_bun  # noqa: E402
+from frames import (MediaError, begin_sequence, cli, decode_audio, extract, finish_sequence, font, frames_at, imread, iter_frames, label,  # noqa: E402
+                    sheet, video, watch)
 from project_config import video_start  # noqa: E402
 
 ROOT = Path.cwd()
@@ -412,6 +423,130 @@ def cmd_pair(a) -> None:
     save(tiles, cols, rows, a.out, f"{ref.name}_pair.jpg")
 
 
+def batches(it, n: int):
+    """一路数据 n 个 n 个地给。"""
+    part = []
+    for x in it:
+        part.append(x)
+        if len(part) == n:
+            yield part
+            part = []
+    if part:
+        yield part
+
+
+def some_frames(film: Path, ns: list[int]):
+    """只要这些帧（从小到大），边解边给 (帧号, 画面)；离得近的顺着解，离得远的跳过去。"""
+    need, i = set(ns), 0
+    while i < len(ns):
+        j = i
+        while j + 1 < len(ns) and ns[j + 1] - ns[j] <= 48:
+            j += 1
+        yield from ((n, im) for n, im in enumerate(iter_frames(film, ns[i], ns[j] + 1), ns[i]) if n in need)
+        i = j + 1
+
+
+def keep_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(path.as_posix())
+
+
+def cmd_sweep(a) -> None:
+    s, zero = Side(a.film), our_start(a) + a.ref_start           # zero：我们那支视频的第 0 秒是原片第几秒
+    ref, ours = film_of(s), film_of(Side(a.ours))
+    vr, vo = video(ref), video(ours)
+    n0 = vr.index(max(zero + vo.start, a.from_ or 0.0))
+    n1 = min(s.last + 1, vr.index(min(zero + vo.end, vr.end if a.to is None else a.to) - 1e-3) + 1)
+    if n1 - n0 < 2:
+        raise MediaError("两边没有重叠的时间：检查 --from / --to、--ref-start、--ours-start")
+    table = shot_table(s, a)
+    size = inside((vr.width, vr.height), (W.LONG, W.LONG))
+    size = (size[0] // 2 * 2, size[1] // 2 * 2)
+    if a.box:
+        k = size[0] / vr.width
+        x0, y0, x1, y1 = (round(v * k) for v in box_of(a.box, s.size))
+    else:
+        x0, y0, x1, y1 = W.live_box(frames_at(ref, [round(n) for n in np.linspace(n0, n1 - 1, 16)], size))
+    ts = [vr.time(n) for n in range(n0, n1)]
+    fit = inside((vo.width, vo.height), size)
+    pairs = zip(iter_frames(ref, n0, n1, size), watch(ours, [t - zero for t in ts], fit))
+
+    def one(p):
+        x, y = p[0][y0:y1, x0:x1], pad(p[1], size)[y0:y1, x0:x1]
+        return W.numbers(x), W.numbers(y), W.words(x, y)
+
+    with ThreadPoolExecutor() as pool:
+        rows = [r for part in batches(pairs, 64) for r in pool.map(one, part)]
+    A, B, word = np.array([r[0] for r in rows]), np.array([r[1] for r in rows]), np.array([r[2] for r in rows])
+    starts = np.array([x.first for x in table])
+    shot = np.maximum(0, np.searchsorted(starts, np.arange(n0, n0 + len(rows)), "right") - 1)
+    print(f"比了 {len(rows)} 帧（原片 #{n0}–{n0 + len(rows) - 1}），画面范围 {x1 - x0}×{y1 - y0}（缩到 {size[0]}×{size[1]} 比）")
+    count, first = Counter(), None
+    for name, bad, x, y, how in W.findings(A, B, word, shot):
+        print(f"== {name}：{int(bad.sum())} 帧")
+        for i, j in W.runs(bad, shot):
+            t = table[shot[i]]
+            count[int(shot[i])] += j - i + 1
+            first = first or (n0 + i, n0 + j)
+            print(f"   #{n0 + i}{f'–{n0 + j}' if j > i else ''}（{ts[i]:.2f}s，第 {t.i} 个镜头第 {n0 + i - t.first + 1} 帧起）" + how.format(np.median(x[i:j + 1]), np.median(y[i:j + 1])))
+    if first:
+        print("差得最多的镜头：" + "，".join(f"第 {table[k].i} 个（#{table[k].first}–{table[k].last}）" for k, _ in count.most_common(5)))
+        print(f"放大看：python tools/ref.py pair {Path(a.film).as_posix()} {first[0]}:{min(first[1], first[0] + 8)} --ours {Path(a.ours).as_posix()}")
+    else:
+        print("没有差得明显的帧")
+    keep_json(Path(a.out) if a.out else OUT / f"{s.name}_sweep.json",
+              {"first": n0, "fps": vr.fps, "columns": ["高光亮度", "高光彩度", "清晰度", "平均亮度", "反差"],
+               "ref": A.round(3).tolist(), "ours": B.round(3).tolist(), "words": word.round(3).tolist()})
+
+
+def cmd_cuts(a) -> None:
+    s = Side(a.film)
+    film = film_of(s)
+    v, table = video(film), shot_table(s, a)
+    first, last = v.span(a.from_, a.to)
+    small = np.array(list(iter_frames(film, first, last, v.fit(144), "gray")))
+    if not len(small):
+        raise MediaError("这一段没有画面：检查 --from / --to")
+    table = [x for x in table if x.last >= first and x.first < first + len(small)]
+    found = W.misplaced(small, first, table)
+    for p, q, shift, notes in found:
+        print(f"第 {p.i} → {q.i} 个镜头，切点 #{q.first}（{q.start:.3f}s）：{'；'.join(notes)}" + (f"。切点像是在 #{q.first + shift}" if shift else ""))
+    print(f"核对了 {max(0, len(table) - 1)} 个切点，{len(found)} 个可能差一两帧" + ("：用 look 切点前后几帧看一眼，要改就改 shots.json 里的 first、last" if found else ""))
+
+
+def cmd_beats(a) -> None:
+    s = Side(a.film)
+    film = film_of(s)
+    v, table = video(film), shot_table(s, a)
+    lo, hi = v.span(a.from_, a.to)
+    table = [x for x in table if x.last >= lo and (hi is None or x.first < hi)]
+    if len(table) < 2:
+        raise MediaError("这一段里没有切点")
+    cuts, calm = P.around(table, a.before, a.after)
+    need = sorted({n for _, _, ns in cuts for n in ns} | {n for ns in calm.values() for n in ns})
+    print(f"读 {len(cuts)} 个切点前后和各镜头中段的 {len(need)} 帧（原尺寸，大约每秒 10 帧）……", flush=True)
+    got = {}
+    with ThreadPoolExecutor() as pool:
+        for part in batches(some_frames(film, need), 24):         # 原尺寸的帧占内存，一批一批来
+            got.update(zip([n for n, _ in part], pool.map(P.read, [im for _, im in part])))
+    normal = {x.i: P.Normal([got[n] for n in calm[x.i]]) for x in table}
+    log, rows = [], []
+    for c, (p, q, ns) in enumerate(cuts):
+        lines = []
+        for n in ns:
+            r = normal[(q if n >= q.first else p).i].compare(n, got[n])
+            rows.append((c, n - q.first, r))
+            log.append({"cut": q.first, **asdict(r)})
+            what = P.odd(r)
+            if what or a.all:
+                lines.append(f"   {n - q.first:+4d}  #{n}  " + ("，".join(what) or "和平时一样"))
+        if lines:
+            print(f"切点 #{q.first}（{q.start:.3f}s，第 {p.i} → {q.i} 个镜头，{q.how}）\n" + "\n".join(lines))
+    print(f"\n{len(cuts)} 个切点：{P.summary(rows, len(cuts))}")
+    keep_json(Path(a.out) if a.out else OUT / f"{s.name}_beats.json", log)
+
+
 def cmd_motion(a) -> None:
     ref, ours, zero = film_of(Side(a.film)), film_of(Side(a.ours)), our_start(a)
     if a.seg:
@@ -450,13 +585,13 @@ def cmd_video(a) -> None:
     src = {"ref": (ref, ts[0] + a.ref_start), "ours": (ours, ts[0] - zero)}.get(a.sound)
     snd = decode_audio(src[0], max(0.0, src[1]), len(ts) / fps) if src else None
     out = Path(a.out) if a.out else OUT / f"{ref.stem}_video.mp4"
-    with encoder(out, (size[0] * 2, size[1]), fps, fill(snd, round(len(ts) / fps * 48000), a.loops, a.slow)) as put:
+    with encode.writer(out, (size[0] * 2, size[1]), fps, sound=fill(snd, round(len(ts) / fps * 48000), a.loops, a.slow)) as put:
         for _ in range(a.loops):
             for im in frames():
-                put(im.tobytes())
+                put(im)
         for im in frames() if a.slow > 1 else ():
             for _ in range(round(a.slow)):
-                put(im.tobytes())
+                put(im)
     print(f"{out.as_posix()}：{ts[0]:.2f}–{ts[-1]:.2f} 秒，{fps:g} 帧每秒，原速 {a.loops} 遍" + (f" + 慢放 {a.slow:g} 倍 1 遍（没有声音）" if a.slow > 1 else ""))
 
 
@@ -467,32 +602,6 @@ def fill(snd: np.ndarray | None, n: int, loops: int, slow: float) -> np.ndarray 
     one = np.zeros((n, 2), np.float32)
     one[:min(n, len(snd))] = snd[:n]
     return np.concatenate([one] * loops + ([np.zeros((n * round(slow), 2), np.float32)] if slow > 1 else []))
-
-
-@contextmanager
-def encoder(out: Path, size: tuple[int, int], fps: float, sound: np.ndarray | None):
-    """一张张写 RGB 帧，出一支带 BT.709 标签的 MP4。"""
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as d:
-        cmd = [FFMPEG, "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", f"{fps:.6f}", "-i", "-"]
-        if sound is not None:
-            (Path(d) / "a.raw").write_bytes(sound.tobytes())
-            cmd += ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", str(Path(d) / "a.raw"), "-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
-                "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-movflags", "+faststart", str(out)]
-        with open(Path(d) / "err.txt", "w+b") as err:
-            p, gone = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err), None
-            try:
-                yield p.stdin.write
-                p.stdin.close()
-                p.wait(600)
-            except OSError as e:                                # ffmpeg 中途退出，管道断了：原因在 err.txt
-                gone = e
-            finally:
-                p.kill()
-            if p.wait() or gone:
-                err.seek(0)
-                raise MediaError(f"合成失败：{err.read().decode('utf-8', 'replace').strip()[-400:] or gone}")
 
 
 def tone_spans(a, ref: Side) -> list[tuple[str, int, int, int]]:
@@ -597,7 +706,7 @@ def cells(x: np.ndarray, ref: np.ndarray | None = None) -> str:
 # ---------------------------------------------------------------- 命令行
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sp = ap.add_subparsers(dest="cmd", required=True, metavar="pull | shots | look | pair | tone | motion | video")
+    sp = ap.add_subparsers(dest="cmd", required=True, metavar="pull | shots | cuts | beats | look | pair | sweep | tone | motion | video")
 
     def add(name: str, fn, text: str, *, ours: bool | None = None, span: str = "", sheet_: bool = False):
         p = sp.add_parser(name, help=text, description=text)
@@ -631,6 +740,13 @@ def main() -> None:
     p.add_argument("--name", help="refs/ 下的目录名，默认用文件名")
     p.add_argument("--png", action="store_true", help="存 PNG（无损，大六倍左右）")
     add("shots", cmd_shots, "切点表，和每个切点之后画面几帧稳下来", span="原片")
+    p = add("cuts", cmd_cuts, "切点核对：切点前后几帧更像哪一镜", span="原片")
+    p.add_argument("--shots", help="切点表（默认 refs/<名>/shots.json，没有就现查）")
+    p = add("beats", cmd_beats, "换镜前后每帧的读数：去色、压黑、偏色、网点、噪点", span="原片")
+    p.add_argument("--shots", help="切点表（默认 refs/<名>/shots.json，没有就现查）")
+    p.add_argument("--before", type=int, default=8, help="切点前看几帧")
+    p.add_argument("--after", type=int, default=14, help="切点后看几帧")
+    p.add_argument("--all", action="store_true", help="没变化的帧也列出来")
     p = add("look", cmd_look, "几帧排成大图：裁、提亮、单通道、刻度", sheet_=True)
     p.add_argument("frames", nargs="?", help="帧段：470、470:490:4、19.6s:20.4s、shots、cuts:40s:60s；给一张图时不用写")
     p.add_argument("--pt", action="append", help="打印这个点（x,y，原片像素）每一帧的颜色，可重复")
@@ -638,6 +754,9 @@ def main() -> None:
     p.add_argument("frames", nargs="?", help="帧段（原片的）；原片给一张图时不用写")
     p.add_argument("--side", action="store_true", help="左右放（默认上下）")
     p.add_argument("--diff", action="store_true", help="再加一格亮度差")
+    p = add("sweep", cmd_sweep, "逐帧比五个数，差得多的按镜头列出来", ours=True, span="原片")
+    p.add_argument("--shots", help="切点表（默认 refs/<名>/shots.json，没有就现查）")
+    p.add_argument("--box", help="只比这一块：左,上,右,下（原片像素）；默认自动去掉黑边")
     p = add("tone", cmd_tone, "逐镜头比亮度分位和色度，--fit 求调色曲线", ours=False)
     p.add_argument("--shots", help="切点表（默认 refs/<名>/shots.json，没有就现查）")
     p.add_argument("--cues", help="按时间线条目比：render.ts cues 导出的 out/qa/cues.json")

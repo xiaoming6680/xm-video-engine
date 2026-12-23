@@ -6,7 +6,7 @@
   python <引擎>/tools/qa/selfcheck.py 视频 --quick    # 不替你跑要开浏览器的两项（曲线图、卡点导出），几十秒就完
 
 报告写到 out/qa/自检.md，终端里打印摘要。逐项：
-  1 技术        check_video.py：色彩标签、真峰值、音画偏移、空帧、闪光
+  1 技术        check_video.py：色彩标签、真峰值、音画偏移、空帧、闪光；孤立跳帧和纯色帧只作提示
   2 看片材料    review.py 的联系表、运动量曲线；动作最大的三处各一张洋葱皮（review.py onion）
   3 看片笔记    out/qa/看片笔记.md：要比成片新，并且提到上面每一张图的文件名（写看到了什么、要不要改）。
                 图是给 Agent 自己看的：想写就 Read 打开逐张写一两句（参考项）
@@ -49,8 +49,8 @@ def run(cmd: list[str], cwd: Path = ROOT, timeout: int = 1800) -> tuple[int, str
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
         return 124, "超时"
-    except FileNotFoundError as e:
-        return 127, str(e)
+    except FileNotFoundError:
+        return 127, f"找不到程序 {cmd[0]}"
 
 
 def config_start() -> float:
@@ -79,7 +79,8 @@ class Report:
 def tech(rep: Report, video: Path, start: float):
     code, out = run([PY, str(HERE / "check_video.py"), str(video), "--start", str(start)])
     bad = [l.strip() for l in out.splitlines() if l.strip().startswith("[!!]")]
-    rep.add("技术", "OK" if code == 0 and not bad else "!!", "全部通过" if code == 0 and not bad else "\n".join(bad) or out[-400:])
+    hints = [l.strip() for l in out.splitlines() if l.strip().startswith("[??]")]      # 孤立跳帧、纯色帧：有就看一眼，不算问题
+    rep.add("技术", "OK" if code == 0 and not bad else "!!", "\n".join((["全部通过"] if code == 0 and not bad else bad or [out[-400:]]) + hints))
 
 
 def motion_curve(video: Path) -> tuple[np.ndarray, float]:
@@ -150,7 +151,7 @@ def follow_song(rep: Report, sm: np.ndarray, fps: float, start: float):
 
 def export(name: str, args: list[str], out: Path, video: Path, quick: bool) -> str | None:
     """render.ts 的导出（curves / cues）：Agent 已经导出、比成片新就直接用；否则试着自己跑。
-    返回 None = 拿到了；否则是「没做」的说明（有的 Python 看不到 npm 装的 bun，跑不了时让 Agent 自己跑）。"""
+    返回 None = 拿到了；否则是「没做」的说明（没装 bun、场景出错时跑不成，把命令给出来）。"""
     if out.exists() and out.stat().st_mtime >= video.stat().st_mtime:
         return None
     cmd = f"cd app && bun scripts/render.ts {name} " + " ".join(args)

@@ -11,18 +11,32 @@
 import argparse
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
 SKIP = shutil.ignore_patterns("node_modules", "__pycache__", "models", "work", "*.log", "_codex", "setup_structure.py")
-SKIP_APP = shutil.ignore_patterns("node_modules", "__pycache__", "*.log", "library", "sfxtest.html", "sfx-test.ts", "tests")
+SKIP_APP = shutil.ignore_patterns("node_modules", "__pycache__", "*.log", "library", "sfxtest.html", "sfx-test.ts", "tests", "_plates_*")   # _plates_*：本机试渲的图
 SKIP_TTS = shutil.ignore_patterns("__pycache__", "models", ".venv-*", ".cache", "out", "setup_tts.py")
 SKIP_TOOLS = shutil.ignore_patterns("node_modules", "__pycache__", "*.log", "_codex", ".venv", "samples")
 MODULES = ("app", "library", "analysis", "tools", "tts", "skills")
 
 
-def claude_md(name):
+def python_command():
+    """写进文档的 Python 命令：这台电脑上真能跑的那一个。Windows 没装 Python 时 python 是商店的占位程序（只提示去商店装），装了 py 就写 py -3.x。"""
+    def works(name, *args):
+        exe = shutil.which(name)      # 要用找到的完整路径跑：只写名字的话，Windows 会先用正在跑的这个 Python 旁边的 python.exe
+        try:
+            return exe and subprocess.run([exe, *args, "-c", "print(42)"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30).stdout.strip() == "42"
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    ver = f"-{sys.version_info.major}.{sys.version_info.minor}"
+    found = next((c for c in (["python"], ["py", ver], ["python3"]) if works(*c)), None)
+    return " ".join(found) if found else f'"{Path(sys.executable).as_posix()}"'
+
+
+def claude_md(name, py="python"):
     base = BASE.as_posix()
     local = BASE / "docs" / "本机"
     local_line = f"\n- 本机记录：`{local.as_posix()}/` 里的 `少返工.md`、`看参考片和审片.md` 开工前可以看（`旧_不用读/` 不用读）" if local.is_dir() else ""
@@ -31,14 +45,14 @@ def claude_md(name):
 MV 项目。引擎在 `{base}`：它是你的器官，管画面之外的事（分析歌、逐帧出片、留版本和逐段挑选、检查、配音配乐、交付），能力地图在 `docs/README.md`。画面由人或你来定，AE 式零件和效果库都是可选的。
 
 - 需求说不清时和人一步步确认：按能力地图「开工引导」，每步只问一两件事（目标、歌和范围、方向谁来定、大方向和参考、想要的几幕……），给具体的东西看，人点头再往下；人说的风格词先复述成两三种具体理解让人挑
-- 分析完歌先出确认片给人听（`cd app && bun scripts/render.ts beatcheck`；有歌词再加 `python {base}/tools/lyric_check.py`），拍子、段落、歌词对上了再定故事和画面
+- 分析完歌先出确认片给人听（`cd app && bun scripts/render.ts beatcheck`；有歌词再加 `{py} {base}/tools/lyric_check.py`），拍子、段落、歌词对上了再定故事和画面
 - 人的要求和原话记进 `docs/TREATMENT.md`，开工前和被压缩后先重读它
 - 要换掉人认可过（锁定）的内容，先问
 - 歌词不进对话：只按行号和时间戳处理 `data/lyrics.src.lrc`
 - 参考片只放 `refs/`，只在本机对照，不进仓库、不发布
 - 浏览器里测试带声音的页面要静音{local_line}
 
-少返工：能跑脚本的不要自己写，只重渲改动的段落，认可的段落锁住；给人看的样片和成片都按 60 帧出，不为提速降到 30（30 帧只用于 `beatcheck`、`animatic` 确认片）。多方向候选、查论文、独立评审、逐帧检查、高画质这些环节，片子需要就用。用得上的工具：每版用 `python {base}/tools/film.py add` 收、让人逐段挑和锁定；看动起来的样子（`{base}/tools/qa/review.py` 联系表、洋葱皮，app 的 `render.ts curves`）；交付前过一遍技术问题（`python {base}/tools/qa/selfcheck.py`）；评审提示词（`{base}/docs/检查和评审.md`）。
+少返工：能跑脚本的不要自己写，只重渲改动的段落，认可的段落锁住；给人看的样片和成片都按 60 帧出，不为提速降到 30（30 帧只用于 `beatcheck`、`animatic` 确认片）。多方向候选、查论文、独立评审、逐帧检查、高画质这些环节，片子需要就用。用得上的工具：每版用 `{py} {base}/tools/film.py add` 收、让人逐段挑和锁定；看动起来的样子（`{base}/tools/qa/review.py` 联系表、洋葱皮，app 的 `render.ts curves`）；交付前过一遍技术问题（`{py} {base}/tools/qa/selfcheck.py`）；评审提示词（`{base}/docs/检查和评审.md`）。
 """
 
 
@@ -109,7 +123,8 @@ def main():
     dst.mkdir(parents=True, exist_ok=True)
     for d in ("audio", "data", "assets", "out", "refs"):
         (dst / d).mkdir(exist_ok=True)
-    write_new(dst / "CLAUDE.md", claude_md(dst.resolve().name))
+    py = python_command() if fresh else "python"
+    write_new(dst / "CLAUDE.md", claude_md(dst.resolve().name, py))
     write_new(dst / "docs" / "TREATMENT.md", treatment(dst.resolve().name))
     write_new(dst / "README.md", f"# {dst.resolve().name}\n\n方向和人的决定在 `docs/TREATMENT.md`。\n")
     if not (dst / "LICENSE.engine").exists():  # 引擎的许可：GPL-3.0 全文；分部分的说明和第三方 MIT 声明在 NOTICE.engine.md、LICENSES.engine/
@@ -127,8 +142,10 @@ def main():
         add(dst, m, a.vertical)
     print(("建好了：" if fresh else "加好了：") + str(dst))
     if fresh:
-        print(f"下一步：cd 进项目，python {BASE.as_posix()}/analysis/run.py 歌.flac；能力地图 {BASE.as_posix()}/docs/README.md")
+        print(f"下一步：cd 进项目，{py} {BASE.as_posix()}/analysis/run.py 歌.flac；能力地图 {BASE.as_posix()}/docs/README.md")
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):
+        _s.reconfigure(encoding="utf-8", errors="replace")      # Windows 的管道默认 GBK，Agent 读到的是乱码
     main()

@@ -1,6 +1,6 @@
 """Music analysis -> data/audio.json (same schema as the pdoom engine's data/audio.json).
 
-  * constant-tempo beat grid (tempo searched over 60-200 BPM, or near BPM_HINT, on drum / mix
+  * constant-tempo beat grid, or a tempo map written by hand (tempo searched over 60-200 BPM, or near BPM_HINT, on drum / mix
     onsets; 4:3 / half / double look-alikes ruled out on the stems, see fit_grid; phase refined
     on kick attacks), downbeats, sections on downbeats (SECTION_BARS),
   * 100 fps normalized envelopes (mix rms / low / mid / high, stem rms),
@@ -8,6 +8,11 @@
 
 Timeline = the FLAC / audio/song.wav timeline (no encoder delay; stems are
 sample-aligned with song.wav).
+
+节拍不对时手动指定（data/song_config.json，规矩见 analysis/tempo_map.py）：
+  "bpm_hint": 134                          速度判成半速、倍速：给个大概的
+  "first_downbeat": 1.93                   小节线错了几拍：第一小节的强拍在第几秒
+  "tempo_map": [[0, 124], [62.4, 140]]     中途变速：从第几秒起是多少 BPM
 
 Run:  python analysis/analyze.py            (writes data/audio.json)
       python analysis/analyze.py --bars     (prints the per-bar feature table used to place SECTION_BARS)
@@ -28,6 +33,8 @@ import librosa
 import soundfile as sf
 from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 from scipy.signal import butter, find_peaks, sosfiltfilt
+
+import tempo_map
 
 ROOT = Path.cwd()  # 项目根目录：脚本可以留在引擎里原地跑
 AUDIO = ROOT / "audio"
@@ -50,9 +57,14 @@ BPM_HINT = None
 BPM_RANGE = (60.0, 200.0)
 
 # 不想改这个文件时，写项目的 data/song_config.json：{"bpm_hint": 134, "section_bars": [["intro", null, 8], ["drop", 8, null]]}
+FIRST_DOWNBEAT, TEMPO_MAP = None, None
 _cfg = DATA / "song_config.json"
 if _cfg.exists():
     _c = json.loads(_cfg.read_text(encoding="utf-8"))
+    try:
+        FIRST_DOWNBEAT, TEMPO_MAP = tempo_map.read(_c)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
     BPM_HINT = _c.get("bpm_hint", BPM_HINT)
     if _c.get("section_bars"):
         SECTION_BARS = [tuple(x) for x in _c["section_bars"]]
@@ -427,8 +439,8 @@ def load_all():
     return mix, stems
 
 
-def bar_table(mix, stems, off, P, duration):
-    """Per-bar mean of each envelope (dB-ish, normalized) + chroma novelty, for placing sections."""
+def bar_table(mix, stems, bars, duration):
+    """bars: (start, end) of every bar. Per-bar mean of each envelope (dB-ish, normalized) + chroma novelty, for placing sections."""
     env = {"rms": frame_rms(mix, SR)}
     env["low"] = frame_rms(sosfiltfilt(band_sos(None, 150, SR), mix), SR)
     for s in ("drums", "bass", "other", "vocals"):
@@ -437,12 +449,7 @@ def bar_table(mix, stems, off, P, duration):
     C = librosa.feature.chroma_cqt(y=librosa.resample(harm, orig_sr=SR, target_sr=22050), sr=22050, hop_length=512)
     cfps = 22050 / 512
     rows = []
-    k = 0
-    while True:
-        a = off + 4 * P * k
-        b = a + 4 * P
-        if a >= duration:
-            break
+    for k, (a, b) in enumerate(bars):
         r = {"bar": k, "t": a}
         for n, e in env.items():
             seg = e[int(a * FPS):int(min(b, duration) * FPS)]
@@ -450,8 +457,64 @@ def bar_table(mix, stems, off, P, duration):
         c = C[:, int(a * cfps):int(b * cfps)].mean(axis=1)
         r["chroma"] = c / (np.linalg.norm(c) + 1e-9)
         rows.append(r)
-        k += 1
     return rows
+
+
+def beat_grid(mix, stems, duration, C, cfps, kt, st, ht):
+    """每一拍的时刻（从第一个强拍数起）、每一拍的 BPM、全曲的 BPM。速度和小节线自动找，song_config.json 写了的听人的。"""
+    if TEMPO_MAP:
+        try:
+            beats, tempo, notes = tempo_map.grid(TEMPO_MAP, FIRST_DOWNBEAT, duration)
+        except ValueError as e:
+            raise SystemExit(str(e)) from None
+        bpm = tempo_map.main_bpm(tempo)
+        print("速度照 song_config.json 的 tempo_map：" + "，".join(f"{t:g} 秒起 {b:g} BPM" for t, b in TEMPO_MAP))
+        for x in notes:
+            print(f"[注意] {x}")
+        ends = beats[1:]
+        eighth = lambda ts: np.interp(ts, beats, 2 * np.arange(len(beats)))  # noqa: E731
+    else:
+        bpm, P, off, kick_res, drift = fit_grid(stems, mix, SR, duration, C, cfps, kt, st, hint=BPM_HINT)
+        print(f"tempo {bpm:.3f} BPM  period {P:.5f}s  first beat {off:.4f}s  kick residual sd {kick_res.std()*1000:.1f} ms")
+        print("drift (window start s, median kick residual ms, n):", [(a, round(m, 1), n) for a, m, n in drift])
+        if FIRST_DOWNBEAT is not None:
+            if FIRST_DOWNBEAT >= duration:
+                raise SystemExit(f"song_config.json 的 first_downbeat 写在第 {FIRST_DOWNBEAT:g} 秒，歌只有 {duration:.1f} 秒")
+            near = off + round((FIRST_DOWNBEAT - off) / P) * P
+            print(f"第一小节的强拍照 song_config.json：{FIRST_DOWNBEAT:.3f}s（量到的最近一拍在 {near:.3f}s，差 {(FIRST_DOWNBEAT - near) * 1000:+.0f} ms；差得多就再听一遍）")
+            off = FIRST_DOWNBEAT
+        beats = off + P * np.arange(int((duration - off) / P) + 1)
+        tempo, ends = np.full(len(beats), bpm), beats[:-1] + P
+        eighth = lambda ts: (np.asarray(ts) - off) / (P / 2)  # noqa: E731
+
+    def pos_hist(ts, per=8):
+        return np.bincount(np.round(eighth(ts)).astype(int) % per, minlength=per).tolist()
+
+    print("kick   8th-positions (beat 0 = first grid beat, 8 = one 4/4 bar):", pos_hist(kt))
+    print("snare  8th-positions:", pos_hist(st))
+    print("hat    8th-positions:", pos_hist(ht))
+    # downbeat phase: chords change on downbeats -> beat-synchronous chroma novelty by beat index mod 4
+    bc = np.stack([C[:, int(b * cfps):int(e * cfps)].mean(axis=1) for b, e in zip(beats[:-1], ends)], axis=1)
+    bc = bc / (np.linalg.norm(bc, axis=0, keepdims=True) + 1e-9)
+    nov = np.r_[0, 1 - (bc[:, 1:] * bc[:, :-1]).sum(axis=0)]
+    for per in (4, 8, 16):
+        print(f"chroma novelty by beat index mod {per}:", np.round([nov[i::per].mean() for i in range(per)], 3).tolist())
+    # bass-note onsets by beat position too
+    bt, _ = band_onsets(stems["bass"], SR, None, 300, win=0.015, min_gap=0.2, rel_db=10)
+    print("bass onsets 8th-positions:", pos_hist(bt))
+    phase = 0 if TEMPO_MAP or FIRST_DOWNBEAT is not None else int(np.argmax([nov[i::4].mean() for i in range(4)]))
+    print(f"downbeat phase = beat {phase}, first downbeat {float(beats[phase]):.3f}s")
+    # beats[] starts on the first downbeat (the engine's timeOfBar(k) = timeOfBeat(4k))
+    return beats[phase:], tempo[phase:], bpm
+
+
+def print_bars(rows):
+    prev = None
+    print(" bar     t    rms   low drums  bass other vocal  chromaΔ")
+    for r in rows:
+        cd = 0 if prev is None else 1 - float(r["chroma"] @ prev)
+        prev = r["chroma"]
+        print(f"{r['bar']:4d} {r['t']:6.2f} " + " ".join(f"{r[n]:5.1f}" for n in ("rms", "low", "drums", "bass", "other", "vocals")) + f"  {cd:5.3f}")
 
 
 def main(bars=False):
@@ -462,51 +525,16 @@ def main(bars=False):
     harm = stems["other"] + stems["bass"]
     C = librosa.feature.chroma_cqt(y=librosa.resample(harm, orig_sr=SR, target_sr=22050), sr=22050, hop_length=512)
     cfps = 22050 / 512
-    bpm, P, off, kick_res, drift = fit_grid(stems, mix, SR, duration, C, cfps, kt, st, hint=BPM_HINT)
-    print(f"tempo {bpm:.3f} BPM  period {P:.5f}s  first beat {off:.4f}s  kick residual sd {kick_res.std()*1000:.1f} ms")
-    print("drift (window start s, median kick residual ms, n):", [(a, round(m, 1), n) for a, m, n in drift])
-    beats = off + P * np.arange(int((duration - off) / P) + 1)
-
-    def pos_hist(ts, per=8):
-        ph = np.round((np.asarray(ts) - off) / (P / 2)).astype(int) % per
-        return np.bincount(ph, minlength=per).tolist()
-
-    print("kick   8th-positions (beat 0 = first grid beat, 8 = one 4/4 bar):", pos_hist(kt))
-    print("snare  8th-positions:", pos_hist(st))
-    print("hat    8th-positions:", pos_hist(ht))
-
-    # downbeat phase: chords change on downbeats -> beat-synchronous chroma novelty by beat index mod 4
-    bc = np.stack([C[:, int(b * cfps):int((b + P) * cfps)].mean(axis=1) for b in beats[:-1]], axis=1)
-    bc = bc / (np.linalg.norm(bc, axis=0, keepdims=True) + 1e-9)
-    nov = np.r_[0, 1 - (bc[:, 1:] * bc[:, :-1]).sum(axis=0)]
-    for per in (4, 8, 16):
-        print(f"chroma novelty by beat index mod {per}:", np.round([nov[i::per].mean() for i in range(per)], 3).tolist())
-    # bass-note onsets by beat position too
-    bt, _ = band_onsets(stems["bass"], SR, None, 300, win=0.015, min_gap=0.2, rel_db=10)
-    print("bass onsets 8th-positions:", pos_hist(bt))
-    phase = int(np.argmax([nov[i::4].mean() for i in range(4)]))
-    first_db = float(beats[phase])
-    print(f"downbeat phase = beat {phase}, first downbeat {first_db:.3f}s")
-
-    if bars:
-        rows = bar_table(mix, stems, first_db, P, duration)
-        prev = None
-        print(" bar     t    rms   low drums  bass other vocal  chromaΔ")
-        for r in rows:
-            cd = 0 if prev is None else 1 - float(r["chroma"] @ prev)
-            prev = r["chroma"]
-            print(f"{r['bar']:4d} {r['t']:6.2f} " + " ".join(f"{r[n]:5.1f}" for n in ("rms", "low", "drums", "bass", "other", "vocals")) + f"  {cd:5.3f}")
-        return
-
-    tempo = np.full(len(beats), bpm)
-    # beats[] starts on the first downbeat (the engine's timeOfBar(k) = timeOfBeat(4k))
-    beats, tempo = beats[phase:], tempo[phase:]
-    phase = 0
-    downbeats = beats[::4]
+    beats, tempo, bpm = beat_grid(mix, stems, duration, C, cfps, kt, st, ht)
+    first_db, downbeats, P = float(beats[0]), beats[::4], 60 / bpm
 
     def bar_t(k):
-        i = phase + 4 * k
+        i = 4 * k
         return float(beats[i]) if i < len(beats) else float(beats[-1] + (i - len(beats) + 1) * 60 / tempo[-1])
+
+    if bars:
+        print_bars(bar_table(mix, stems, [(float(t), bar_t(k + 1)) for k, t in enumerate(downbeats) if t < duration], duration))
+        return
 
     n = int(math.ceil(duration * FPS))
     env = {"rms": frame_rms(mix, SR)[:n]}
@@ -542,8 +570,11 @@ def main(bars=False):
         fps=FPS,
         **env,
         onsets=onsets,
-        notes=NOTES.format(bpm=bpm, P=P, off=off, first_db=first_db),
+        notes=NOTES.format(kind="Main" if TEMPO_MAP else "Constant", bpm=bpm, P=P, first_db=first_db),
     )
+    if TEMPO_MAP or FIRST_DOWNBEAT is not None:
+        doc["manual"] = {"first_downbeat": FIRST_DOWNBEAT, "tempo_map": TEMPO_MAP}   # 节拍是人指定的（data/song_config.json）
+        doc["notes"] = "Beats set by hand (see \"manual\"); tempo[] is the BPM of every beat. " + doc["notes"]
     DATA.mkdir(exist_ok=True)
     (DATA / "audio.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
     print("wrote", DATA / "audio.json", f"{len(beats)} beats, {len(downbeats)} downbeats, "
@@ -554,7 +585,7 @@ def main(bars=False):
 NOTES = (
     "Timeline = audio/song.wav (44.1 kHz decode of the FLAC, no encoder delay); stems are "
     "sample-aligned (drums/bass/other: htdemucs_ft, vocal: MDX Kim_Vocal_2). "
-    "Constant tempo {bpm:.3f} BPM (period {P:.5f} s, fitted on drum+mix onset envelopes, phase on kick "
+    "{kind} tempo {bpm:.3f} BPM (period {P:.5f} s, fitted on drum+mix onset envelopes, phase on kick "
     "attacks). First downbeat {first_db:.3f} s; bar k starts at downbeats[k]. "
     "Envelopes: 100 fps, 46 ms RMS window, one-pole smoothing (10 ms attack / 90 ms release), each "
     "divided by its own 99th percentile and clipped to 0..1. low <150 Hz, mid 150-2000 Hz, high >4 kHz "

@@ -5,7 +5,8 @@
 会依次做：转成 audio/song.wav（44.1 kHz）→ 内嵌歌词写进 data/lyrics.src.lrc（不打印）→ 分离人声和四轨 → 节拍和包络 data/audio.json →
 逐词对齐 data/lyrics.json（有歌词才跑；中文、日文、韩文走 align_words.py，英文走 ctc_align.py）→ 声音事件 data/events.json。已有结果的步骤跳过（--force 重跑）。
 某一步失败不影响后面的步骤，最后列出来。只想要某一步就直接跑那个脚本（都在 analysis/，文件开头有说明）。
-速度、段落不对：在 data/song_config.json 写 {"bpm_hint": 134, "section_bars": [["intro", null, 8], ["drop", 8, null]]}，再 --only analyze --force。
+速度、段落不对：在 data/song_config.json 写 {"bpm_hint": 134, "section_bars": [["intro", null, 8], ["drop", 8, null]]}，再 --only analyze,events --force。
+小节线错了几拍就写 "first_downbeat": 第一小节强拍的秒数；中途变速写 "tempo_map": [[秒, BPM], …]（规矩见 tempo_map.py）。
 """
 import argparse
 import json

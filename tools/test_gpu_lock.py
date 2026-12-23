@@ -72,6 +72,7 @@ class Hold(Base):
 
     def test_default_path_is_next_to_the_project(self):
         del os.environ[G.ENV_PATH]
+        self.assertEqual(G.lock_paths("C:/x/片子")[1:], [G.lock_path("C:/x/片子")])
         self.assertEqual(G.lock_path("C:/x/片子" if os.name == "nt" else "/x/片子"), os.path.join(os.path.abspath("C:/x" if os.name == "nt" else "/x"), ".render_lock"))
         self.assertEqual(G.lock_path(), os.path.join(os.path.dirname(G.REPO), ".render_lock"))
         app = Path(self.tmp.name, "片子", "app")  # 在项目的 app/ 里跑，也是项目的上一级
@@ -95,6 +96,101 @@ class Hold(Base):
         Path(blocker).write_text("x")
         with self.assertRaisesRegex(RuntimeError, G.ENV_PATH):
             G.acquire("x", path=os.path.join(blocker, "sub", "lock"))
+
+
+class TwoPlaces(Base):
+    """没设 RENDER_LOCK 时占两处：主目录下全机共用的，和项目上一级、旧脚本认的。"""
+
+    def setUp(self):
+        super().setUp()
+        del os.environ[G.ENV_PATH]
+        self.home = Path(self.tmp.name, "家")
+        self.home.mkdir()
+        os.environ.update(HOME=str(self.home), USERPROFILE=str(self.home))
+        self.sites = [Path(self.tmp.name, n) for n in ("甲处", "乙处")]
+        for s in self.sites:
+            (s / "片/data").mkdir(parents=True)
+            (s / "片/data/audio.json").write_text("{}")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.sites[0] / "片")
+        self.all, self.near = self.home / ".render_lock", self.sites[0] / ".render_lock"
+
+    def grab(self, **kw):
+        return G.hold("我", wait=0.15, poll=0.02, log=QUIET, **kw)
+
+    def test_both_are_taken_and_released(self):
+        with self.grab():
+            for p in (self.all, self.near):
+                self.assertIn(f"pid={os.getpid()}", (p / "owner.txt").read_text(encoding="utf-8"))
+        self.assertFalse(self.all.exists() or self.near.exists())
+
+    def test_projects_in_different_places_queue(self):
+        p = child("with G.hold('别处的'):\n    print('in', flush=True); sys.stdin.readline()", dict(os.environ), cwd=self.sites[1] / "片")
+        try:
+            self.assertEqual(p.stdout.readline().strip(), "in")
+            with self.assertRaisesRegex(TimeoutError, "别处的"), self.grab():
+                pass
+            self.assertFalse(self.near.exists())
+        finally:
+            p.communicate("\n")
+        with self.grab():
+            pass
+
+    def test_old_scripts_queue_both_ways(self):
+        """旧脚本只认项目上一级那处、不写 pid：它占着时我们等，而且不占着全机那处干等；我们占着时它也建不成。"""
+        self.near.mkdir()
+        (self.near / "owner.txt").write_text("旧脚本 | 今天", encoding="utf-8")
+        with self.assertRaisesRegex(TimeoutError, "旧脚本"), self.grab():
+            pass
+        self.assertFalse(self.all.exists())
+        os.chdir(self.sites[1] / "片")                                     # 别处的项目不受它影响
+        with self.grab():
+            pass
+        os.chdir(self.sites[0] / "片")
+        G._remove(self.near)
+        with self.grab(), self.assertRaises(FileExistsError):
+            self.near.mkdir()
+
+    def test_backs_out_when_beaten_to_the_second(self):
+        """占到全机那处、去占第二处时被旧脚本抢先：把第一处放掉再等。"""
+        real = G._try_make
+
+        def make(path):
+            if os.path.samefile(os.path.dirname(path), self.sites[0]):
+                self.near.mkdir()                                         # 旧脚本这时候占了它
+            return real(path)
+
+        with mock.patch.object(G, "_try_make", make):
+            self.assertEqual(G._take(G.lock_paths(), "我 | x | pid=1"), str(self.near))
+        self.assertFalse(self.all.exists())
+
+    def test_borrows_what_the_parent_holds(self):
+        """上级是只占一处的旧版（锁里写着它的 pid）：那一处借用，另一处自己占；出来只放自己的。"""
+        self.near.mkdir()
+        (self.near / "owner.txt").write_text(f"旧版上级 | 2026-12-01T10:00:00+08:00 | pid={os.getppid()}", encoding="utf-8")
+        os.environ[G.ENV_PID] = str(os.getppid())
+        with self.grab() as lock:
+            self.assertEqual((lock.owned, lock.borrowed), ([str(self.all)], [str(self.near)]))
+            self.assertIn(f"pid={os.getpid()}", (self.near / "owner.txt").read_text(encoding="utf-8"))
+            with self.grab() as inner:
+                self.assertEqual(inner.owned, [])
+        self.assertEqual(os.environ[G.ENV_PID], str(os.getppid()))
+        self.assertFalse(self.all.exists())
+        self.assertTrue(self.near.exists())
+
+    def test_same_place_only_once(self):
+        project = self.home / "片"
+        self.assertEqual(G.lock_paths(str(project)), [str(self.all)])
+
+    def test_status_and_clear_cover_both(self):
+        self.near.mkdir()
+        (self.near / "owner.txt").write_text(f"死了的 | 2026-12-01T10:00:00+08:00 | pid={dead_pid()}", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(G.main(["status"]), 1)
+            self.assertEqual(G.main(["clear"]), 0)
+            self.assertEqual(G.main(["status"]), 0)
+        self.assertIn(str(self.all), out.getvalue())
+        self.assertIn("清掉了：死了的", out.getvalue())
 
 
 class Busy(Base):
