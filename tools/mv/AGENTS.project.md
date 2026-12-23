@@ -12,7 +12,7 @@
 
 ## 一支片子怎么走
 
-1. **分析歌**：`{py} mv.py song`（几分钟，放后台）。完了出一段确认片给人听：`cd app`，`bun scripts/render.ts beatcheck`，画面上的数字要踩在强拍上；有歌词再敲 `{py} {engine}/tools/lyric_check.py`，对一遍字和人声。拍子不对就按 `{py} mv.py api tempo_map` 手动指定。
+1. **分析歌**：`{py} mv.py song`（几分钟，放后台）。完了 `{py} mv.py listen` 出确认片给人听：画面上的数字要踩在强拍上，字要唱到才亮。拍子不对就按 `{py} mv.py api tempo_map` 手动指定。
 2. **问方向**：一次只问一两件，给选项，别一口气列十个问题。先问：做到什么水准（先出个样子 / 正常发布 / 冲奖）、横屏还是竖屏发哪里、想要什么感觉、方向谁来定。人说的风格词先复述成两三种具体画面请人挑。人说“你定”就自己定。原话和日期记进 `docs/TREATMENT.md`。
 3. **先做一幕**：最能代表方向的那一段。写镜头表，看图，改到自己满意，再给人看。人点头了再铺开整支。
 4. **铺开、出片**：`{py} mv.py render --draft` 出样片给人看；改完 `{py} mv.py render`，`{py} mv.py check`，`{py} mv.py deliver` 出正式版。只改了几处就只重渲那几段（`render --from 秒 --to 秒`）。

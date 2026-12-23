@@ -56,13 +56,17 @@ class Mv:
         self.root, self.py = find_root(Path.cwd()), doctor.python_command()
 
     def then(self, code: int, text: str) -> int:
-        print(f"\n下一步：{text}" if code == 0 else "\n没成功：照上面的报错改；看不懂就把报错原样告诉做片的人")
+        if code != 2:                          # 2 是没开始跑，原因和该做的上面已经说清了
+            print(f"\n下一步：{text}" if code == 0 else "\n没成功：照上面的报错改；看不懂就把报错原样告诉做片的人")
         return code
 
     def app(self, *cmd: str) -> int:
         app = self.root / "app"
         if not (app / "scripts/render.ts").is_file():
             print("这里没有 app/：先进项目目录，或者用 new 建一个")
+            return 2
+        if not (self.root / "data/audio.json").is_file():
+            print(f"歌还没分析（没有 data/audio.json），画面不知道拍子在哪。下一步：{self.py} mv.py song")
             return 2
         if not (app / "node_modules").is_dir() and sh([doctor._bun(), "install"], app):
             return 1
@@ -104,7 +108,14 @@ class Mv:
         if lack := doctor.missing(doctor.SONG):
             print(f"分析歌还缺这些 Python 包：{'、'.join(lack)}。装：\n  {subprocess.list2cmdline([sys.executable, '-m', 'pip', 'install', *lack])}\n（国内网络加 -i {doctor.PIP_CN}；有 NVIDIA 显卡先按 requirements.txt 里的说明装 CUDA 版 torch，快很多）")
             return 1
-        return self.then(sh([sys.executable, script(self.root, "analysis/run.py"), src, *a], self.root), f"出确认片让做片的人听一遍拍子对不对：cd app 后 bun scripts/render.ts beatcheck；对了就 {self.py} mv.py next")
+        return self.then(sh([sys.executable, script(self.root, "analysis/run.py"), src, *a], self.root), f"{self.py} mv.py listen 出确认片，让人听一遍拍子对不对")
+
+    def listen(self, a: list[str]) -> int:
+        """确认片：拍子、段落一支，有歌词再加一支。"""
+        code = self.app("scripts/render.ts", "beatcheck", *a)
+        if code == 0 and (self.root / "data/lyrics.json").is_file():
+            code = sh([sys.executable, script(self.root, "tools/lyric_check.py")], self.root)
+        return self.then(code, f"把 out/check/ 里的片子给人，带声音听：数字是不是踩在强拍上、段落对不对、字是不是唱到才亮。不对就照 {self.py} mv.py api tempo_map 改了重跑 song；对了就 {self.py} mv.py next")
 
     def serve(self, a: list[str]) -> int:
         print("常驻预览：这条命令不会自己结束，放后台跑；关掉用 cd app 后 bun scripts/shot.ts --stop", flush=True)
@@ -164,7 +175,7 @@ class Mv:
         return api.run(self.root, a[0] if a else None, self.py)
 
 
-ALIAS = {"status": "next", "plan": "flow", "steps": "flow", "init": "new", "analyze": "song", "preview": "serve", "export": "render", "help": "api"}
+ALIAS = {"status": "next", "plan": "flow", "steps": "flow", "init": "new", "analyze": "song", "preview": "serve", "beatcheck": "listen", "export": "render", "help": "api"}
 
 
 def run(argv: list[str], usage: str) -> int:
@@ -184,4 +195,4 @@ def run(argv: list[str], usage: str) -> int:
     return f(argv[1:])
 
 
-COMMANDS = ("doctor", "new", "flow", "next", "song", "serve", "look", "render", "check", "deliver", "gen", "film", "api")
+COMMANDS = ("doctor", "new", "flow", "next", "song", "listen", "serve", "look", "render", "check", "deliver", "gen", "film", "api")

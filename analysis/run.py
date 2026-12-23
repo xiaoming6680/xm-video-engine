@@ -132,8 +132,7 @@ def main():
     summary()
     if fails:
         print("没成功的步骤：" + "、".join(fails) + "（其他步骤的结果可以照常用）")
-    print("下一步先让人确认分析对不对：cd app && bun scripts/render.ts beatcheck 出分析确认片（拍子、小节、段落；要项目带 app），"
-          "有歌词时 python <引擎>/tools/lyric_check.py 出歌词确认片；都对上了再往下做")
+    print("先让人确认分析对不对，再往下做：python mv.py listen 出确认片（拍子、小节、段落，有歌词再加一支歌词的）")
 
 
 if __name__ == "__main__":

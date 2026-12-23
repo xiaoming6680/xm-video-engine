@@ -59,6 +59,8 @@ class Next(unittest.TestCase):
         self.write("data/audio.json", "{坏的")
         self.assertEqual(self.step(), "分析歌")
         self.write("data/audio.json", '{"bpm": 120, "duration": 90, "sections": []}')
+        self.assertEqual(self.step(), "确认片")
+        self.write("out/check/beatcheck.mp4")
         self.assertEqual(self.step(), "方向")
         self.write("docs/TREATMENT.md", "# 片\n\n要冷一点")
         self.assertEqual(self.step(), "镜头表")

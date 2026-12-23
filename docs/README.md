@@ -65,8 +65,7 @@
 |---|---|
 | 建项目 | `mv.py new <目录> --song 歌.flac`。要改分析脚本、工具本身时再用 `tools/new_project.py <目录> analysis tools` 复制进来 |
 | 分析歌：节拍、段落、鼓点、逐词歌词（中文、日文、韩文、英文） | `mv.py song`，见[音乐分析](音乐分析.md) |
-| **分析确认**：先给人听一遍，拍子、小节、段落、drop 对不对 | `cd app && bun scripts/render.ts beatcheck`。不对就在 `data/song_config.json` 写提示重跑；自动认不准、中途变速的歌手动写 `first_downbeat`、`tempo_map`（`mv.py api tempo_map`） |
-| **歌词确认**：逐词歌词对得准不准 | `tools/lyric_check.py` 出检查片（歌词只进视频，你不看） |
+| **分析确认**：先给人听一遍，拍子、小节、段落、drop 对不对 | `mv.py listen` 出确认片，有歌词会多出一支逐词点亮的（歌词只进视频，你不看）。不对就在 `data/song_config.json` 写提示重跑；自动认不准、中途变速的歌手动写 `first_downbeat`、`tempo_map`（`mv.py api tempo_map`） |
 | 拆参考片：镜头、切点、每一拍在动什么 | `tools/ref.py shots`、`cuts`、`beats`，见[复刻配方](复刻配方.md) |
 
 ### 素材

@@ -7,6 +7,7 @@
 在项目里（项目根目录有一个同名的 mv.py，转到这里来）：
   python mv.py next                     走到哪一步了，下一步敲什么（会话断了、上下文被压缩了，先敲它）
   python mv.py song [歌.flac]           分析歌：节拍、小节、段落、鼓点、逐词歌词
+  python mv.py listen                   出确认片给人听：拍子、段落、歌词对不对
   python mv.py serve                    开常驻预览（放后台），之后出图不到一秒
   python mv.py look [12.5 | 10:14]      看图：关键几帧拼成一张，外加文字结论（看不了图的模型只读文字也行）
   python mv.py render [--from 秒 --to 秒] [--draft]    出片；--draft 出得快、只给人看样子

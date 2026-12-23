@@ -89,7 +89,8 @@ def steps(root: Path) -> list[Step]:
     look = root / "out/look"
     return [
         Step(0, "歌", song is not None, song.name if song else "", "问人要歌的文件", "song <歌的路径>"),
-        Step(0, "分析歌", bool(info), info, "分析节拍、段落、鼓点、歌词，再出确认片给人听", "song"),
+        Step(0, "分析歌", bool(info), info, "分析节拍、段落、鼓点、歌词", "song"),
+        Step(0, "确认片", (root / "out/check/beatcheck.mp4").is_file(), "out/check/beatcheck.mp4", "出确认片，让人带声音听一遍", "listen"),
         Step(1, "方向", filled(root / "docs/TREATMENT.md"), "docs/TREATMENT.md", "先和人确认：做到什么水准、横屏还是竖屏、想要什么感觉、方向谁来定。一次只问一两件，答案连原话记进 docs/TREATMENT.md；人说“你定”就自己定"),
         Step(2, "镜头表", shots.is_file() and not same(shots, ENGINE / "app/src/shots.ts"), "app/src/shots.ts", "app/src/shots.ts 现在是示例片：换成这支片的镜头，先只做最能代表方向的一幕", "api shot"),
         Step(2, "看图", look.is_dir() and any(look.iterdir()), "out/look/", "看刚写的镜头对不对", "look"),
