@@ -323,6 +323,33 @@ class RhythmTest(unittest.TestCase):
         self.assertAlmostEqual(r["cuts_per_s"], 7 / (95 / 24), delta=0.02)
 
 
+class SheetTest(unittest.TestCase):
+    """review.py 的联系表：短片格子大、排得接近一屏，长片还是 16 格一行、一格 180 px。"""
+
+    def test_grid(self):
+        import review
+        self.assertEqual(review.grid(400, 1920, 1080), (16, 180))
+        for n in (1, 4, 20, 30, 120, 400, 900):
+            for w, h in ((1920, 1080), (1080, 1920), (1440, 1080)):
+                cols, cell = review.grid(n, w, h)
+                rows = -(-n // cols)
+                self.assertLessEqual(cols * (cell + 2), 3000)
+                self.assertGreaterEqual(cell, 180)
+                self.assertLess(cols * cell / (rows * cell * h / w), 3.7 if n < 20 else 2.6, (n, w, h))      # 不是一条细带
+        self.assertEqual(review.grid(20, 1920, 1080, 180), (4, 180))
+
+    def test_ten_second_film(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=30:duration=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(d / "v.mp4")], check=True)
+        r = subprocess.run([sys.executable, str(Path(__file__).parent / "review.py"), "v.mp4"], cwd=d, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        from frames import imread
+        h, w = imread(d / "out/qa/v_sheet.jpg").shape[:2]
+        self.assertGreater(h, 1000)
+        self.assertGreater(w, 1800)
+
+
 class OnionTest(unittest.TestCase):
     """review.py onion --mode max：一个小方块匀速横移，走过的路整条留下；--ref 把参考片同一段放在上面。"""
 
