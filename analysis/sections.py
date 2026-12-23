@@ -6,6 +6,7 @@ analyze.py 在 data/song_config.json 没写 section_bars 时调用它，结果�
 
   python analysis/sections.py        # 只看 data/audio.json 会切成什么样，不写文件
 """
+import argparse
 import json
 from pathlib import Path
 
@@ -105,6 +106,7 @@ def place(rows: list, downbeats: list[float], duration: float) -> list[dict]:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     d = json.loads(Path("data/audio.json").read_text(encoding="utf-8"))
     for sec, (_, a, b) in zip(place(rows := suggest(d), d["downbeats"], d["duration"]), rows):
         print(f"{sec['start']:7.2f} – {sec['end']:7.2f} 秒  第 {(a or 0) + 1} 小节起  {sec['name']}")

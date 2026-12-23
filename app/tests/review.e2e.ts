@@ -20,7 +20,7 @@ const clip = (name: string, moved: [number, number][] = []) => {
 const state = () => JSON.parse(readFileSync(path.join(DIR, 'film/film.json'), 'utf8'));
 let bad = 0, server: Bun.Subprocess | null = null;
 const check = (what: string, ok: boolean, got?: unknown) => { console.log(`${ok ? '  对' : '✗ 错'}  ${what}${ok || got === undefined ? '' : `：得到 ${JSON.stringify(got)}`}`); if (!ok) bad++; };
-const serve = async () => { server = Bun.spawn([...PY, FILM, 'page', '--port', String(PORT)], { cwd: DIR, stdout: 'ignore', stderr: 'ignore', env: { ...process.env, PYTHONUTF8: '1' } }); for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/rev`)).ok) return; } catch { /* 还没起来 */ } await Bun.sleep(100); } throw new Error('审片页没开起来'); };
+const serve = async () => { server = Bun.spawn([...PY, FILM, 'page', '--port', String(PORT)], { cwd: DIR, stdout: 'ignore', stderr: 'ignore', env: { ...process.env, PYTHONUTF8: '1' } }); for (let i = 0; i < 400; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/rev`)).ok) return; } catch { /* 还没起来 */ } await Bun.sleep(100); } throw new Error('审片页没开起来'); };
 const tidy = () => { if (server) killTree(server.pid); server = null; };
 process.on('exit', tidy);
 

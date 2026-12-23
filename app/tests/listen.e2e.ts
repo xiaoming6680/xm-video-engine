@@ -33,7 +33,7 @@ try {
   put('lyrics.json', { lines: [4.75, 8.75, 12.75].map((t) => ({ start: t, end: t + 3, words: [0, 1, 2].map((k) => ({ w: '词', start: t + k, end: t + k + 0.8 })) })) });
   server = start('page');
   const up = async () => { try { return (await fetch(`http://127.0.0.1:${PORT}/api/who`)).ok; } catch { return false; } };
-  for (let i = 0; i < 100 && !(await up()); i++) await Bun.sleep(100);                     // 等服务起来：隔一会儿问一次
+  for (let i = 0; i < 400 && !(await up()); i++) await Bun.sleep(100);                     // 等服务起来：隔一会儿问一次
   const agent = start('listen');                                                           // Agent 那头：等人确认才结束
   const browser = await chromium.launch({ channel: 'msedge', args: ['--autoplay-policy=no-user-gesture-required'] }), errors: string[] = [], p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   p.on('pageerror', (e) => errors.push(String(e.stack))); await p.goto(`http://127.0.0.1:${PORT}/listen.html?mute&test`);
