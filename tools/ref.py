@@ -49,7 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
 import motion  # noqa: E402
 import shots as S  # noqa: E402
 import tone as T  # noqa: E402
-from ffmpeg_path import FFMPEG, find_bun  # noqa: E402
+import encode  # noqa: E402
+from ffmpeg_path import find_bun  # noqa: E402
 from frames import MediaError, begin_sequence, cli, decode_audio, extract, finish_sequence, font, frames_at, imread, label, sheet, video, watch  # noqa: E402
 from project_config import video_start  # noqa: E402
 
@@ -450,13 +451,13 @@ def cmd_video(a) -> None:
     src = {"ref": (ref, ts[0] + a.ref_start), "ours": (ours, ts[0] - zero)}.get(a.sound)
     snd = decode_audio(src[0], max(0.0, src[1]), len(ts) / fps) if src else None
     out = Path(a.out) if a.out else OUT / f"{ref.stem}_video.mp4"
-    with encoder(out, (size[0] * 2, size[1]), fps, fill(snd, round(len(ts) / fps * 48000), a.loops, a.slow)) as put:
+    with encode.writer(out, (size[0] * 2, size[1]), fps, sound=fill(snd, round(len(ts) / fps * 48000), a.loops, a.slow)) as put:
         for _ in range(a.loops):
             for im in frames():
-                put(im.tobytes())
+                put(im)
         for im in frames() if a.slow > 1 else ():
             for _ in range(round(a.slow)):
-                put(im.tobytes())
+                put(im)
     print(f"{out.as_posix()}：{ts[0]:.2f}–{ts[-1]:.2f} 秒，{fps:g} 帧每秒，原速 {a.loops} 遍" + (f" + 慢放 {a.slow:g} 倍 1 遍（没有声音）" if a.slow > 1 else ""))
 
 
@@ -467,32 +468,6 @@ def fill(snd: np.ndarray | None, n: int, loops: int, slow: float) -> np.ndarray 
     one = np.zeros((n, 2), np.float32)
     one[:min(n, len(snd))] = snd[:n]
     return np.concatenate([one] * loops + ([np.zeros((n * round(slow), 2), np.float32)] if slow > 1 else []))
-
-
-@contextmanager
-def encoder(out: Path, size: tuple[int, int], fps: float, sound: np.ndarray | None):
-    """一张张写 RGB 帧，出一支带 BT.709 标签的 MP4。"""
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as d:
-        cmd = [FFMPEG, "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", f"{fps:.6f}", "-i", "-"]
-        if sound is not None:
-            (Path(d) / "a.raw").write_bytes(sound.tobytes())
-            cmd += ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", str(Path(d) / "a.raw"), "-c:a", "aac", "-b:a", "192k"]
-        cmd += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
-                "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-movflags", "+faststart", str(out)]
-        with open(Path(d) / "err.txt", "w+b") as err:
-            p, gone = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err), None
-            try:
-                yield p.stdin.write
-                p.stdin.close()
-                p.wait(600)
-            except OSError as e:                                # ffmpeg 中途退出，管道断了：原因在 err.txt
-                gone = e
-            finally:
-                p.kill()
-            if p.wait() or gone:
-                err.seek(0)
-                raise MediaError(f"合成失败：{err.read().decode('utf-8', 'replace').strip()[-400:] or gone}")
 
 
 def tone_spans(a, ref: Side) -> list[tuple[str, int, int, int]]:
