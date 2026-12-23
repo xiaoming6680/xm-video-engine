@@ -115,6 +115,11 @@ def ffmpeg(*args, timeout: float = 3600, stdin: bytes | None = None, cwd=None) -
 
 
 # ---------------------------------------------------------------- ffprobe
+def ffprobe(*args, timeout: float = 300) -> str:
+    """跑一次 ffprobe，返回打印的字。"""
+    return _run([FFPROBE, "-v", "error", *args], timeout).stdout.decode()
+
+
 ENTRIES = ("stream=index,codec_type,codec_name,width,height,pix_fmt,r_frame_rate,avg_frame_rate,start_time,duration,nb_frames,"
            "color_range,color_space,color_transfer,color_primaries:stream_side_data=rotation:stream_disposition=attached_pic:"
            "format=format_name,start_time,duration")   # 不带 tags：里面常有整首歌词
@@ -140,9 +145,15 @@ def stream(info: dict, kind: str) -> dict | None:
 
 def packet_times(path) -> list[float]:
     """画面每一帧的显示时刻（秒，从小到大）。只读包头不解码；容器没写时间戳（AVI）时是空的。"""
-    out = _run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path], 300).stdout.decode()
+    out = ffprobe("-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path)
     rows = [x.split(",") for x in out.split()]
     return sorted(float(t) for t, flag in (r[:2] for r in rows if len(r) > 1) if t != "N/A" and "D" not in flag)   # D：剪掉不显示的
+
+
+def key_times(path) -> list[float]:
+    """每个关键帧在第几秒（从小到大）。只读包头不解码。"""
+    out = ffprobe("-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path)
+    return sorted(float(r[0]) for x in out.split() if len(r := x.split(",")) > 1 and "K" in r[1] and r[0] != "N/A")
 
 
 def rate(text: str | None) -> float:

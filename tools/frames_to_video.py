@@ -65,7 +65,7 @@ def main():
         if a.card_secs:
             af.append(f"adelay={int(a.card_secs * 1000)}:all=1")
         cmd += ["-af", ",".join(af), *AAC, "-b:a", "320k"]
-    cmd += ["-c:v", "libx264", "-preset", a.preset, "-crf", a.crf, "-pix_fmt", "yuv420p", "-vf", vf, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", str(out)]
+    cmd += ["-c:v", "libx264", "-preset", a.preset, "-crf", a.crf, "-g", f"{max(1, round(float(a.fps)))}", "-pix_fmt", "yuv420p", "-vf", vf, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", str(out)]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     n = 0
     if a.card:

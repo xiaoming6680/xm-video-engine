@@ -88,7 +88,7 @@ for (let n = n0, k = 0; n < nEnd; n += step, k++) {
 }
 const span = (c: Chunk) => `${(c.a / FPS).toFixed(2)}–${(c.b / FPS).toFixed(2)} s`;
 /** 影响画面和编码的参数（先后不论）；帧率、起止在文件名里或者每段都一样，也写上。 */
-const PARAMS = [...pass.join(' ').split(/ ?--/).filter((x) => x && x !== 'no-lock').sort(), `fps ${FPS}`, encodeArgs(encoder, { crf: opt('crf', '16'), preset: opt('preset') || undefined, x264: opt('x264', 'aq-mode=3'), quick: false }).join(' ')].join(' | ');
+const PARAMS = [...pass.join(' ').split(/ ?--/).filter((x) => x && x !== 'no-lock').sort(), `fps ${FPS}`, encodeArgs(encoder, { crf: opt('crf', '16'), preset: opt('preset') || undefined, x264: opt('x264', 'aq-mode=3'), quick: false, fps: FPS }).join(' ')].join(' | ');
 const stamps = new Map<string, string>();
 const stamp = (f: string) => { let s = stamps.get(f); if (s === undefined) stamps.set(f, (s = stampOf(f))); return s; };
 /** 这一段还不能直接用的原因；null = 渲好了，和现在的代码也对得上。 */

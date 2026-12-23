@@ -74,10 +74,10 @@ test('页面参数：写法不同、意思一样的算同一页', () => {
   expect(describePage(q('--query', 'swap=a:b', '--scale', '2'))).toBe('--scale 2 --query swap=a:b');
 });
 
-test('编码参数：默认的 x264 和以前逐字一样，显卡的都带 8 位 4:2:0', async () => {
-  expect(encodeArgs('x264', { crf: '16', x264: 'aq-mode=3', quick: false })).toEqual(['-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-pix_fmt', 'yuv420p', '-tune', 'grain', '-x264-params', 'aq-mode=3']);
-  expect(encodeArgs('x264', { crf: '23', x264: 'aq-mode=3', quick: true })).toEqual(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-x264-params', 'aq-mode=3']);
-  for (const e of ['nvenc', 'amf', 'qsv'] as const) expect(encodeArgs(e, { crf: '18', x264: '', quick: false }).join(' ')).toMatch(/18.*-pix_fmt (yuv420p|nv12)$/);
+test('编码参数：每秒一个关键帧，显卡的都带 8 位 4:2:0', async () => {
+  expect(encodeArgs('x264', { crf: '16', x264: 'aq-mode=3', quick: false, fps: 60 })).toEqual(['-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-g', '60', '-pix_fmt', 'yuv420p', '-tune', 'grain', '-x264-params', 'aq-mode=3']);
+  expect(encodeArgs('x264', { crf: '23', x264: 'aq-mode=3', quick: true, fps: 23.976 })).toEqual(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', '24', '-pix_fmt', 'yuv420p', '-x264-params', 'aq-mode=3']);
+  for (const e of ['nvenc', 'amf', 'qsv'] as const) expect(encodeArgs(e, { crf: '18', x264: '', quick: false, fps: 60 }).join(' ')).toMatch(/18.*-g 60 -pix_fmt (yuv420p|nv12)$/);
   expect(() => parseEnc('h265')).toThrow('h265');
   // 用不了的（这里拿一个看不懂这些参数、必定失败的程序当 ffmpeg）退回 x264，并说清楚
   const said: string[] = [], broken = process.platform === 'win32' ? 'where.exe' : 'false';

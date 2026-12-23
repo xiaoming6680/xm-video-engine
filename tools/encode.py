@@ -46,7 +46,7 @@ def writer(out, size: tuple[int, int], fps: float, *, crf: float = 18, preset: s
         if sound is not None:
             (Path(d) / "a.raw").write_bytes(sound.tobytes())
             cmd += ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", str(Path(d) / "a.raw"), *AAC, "-b:a", "192k"]
-        cmd += ["-vf", to_yuv(scale), "-c:v", "libx264", "-crf", f"{crf:g}", "-preset", preset, "-movflags", "+faststart", str(tmp)]
+        cmd += ["-vf", to_yuv(scale), "-c:v", "libx264", "-crf", f"{crf:g}", "-g", f"{max(1, round(fps))}", "-preset", preset, "-movflags", "+faststart", str(tmp)]
         with open(Path(d) / "err.txt", "w+b") as err:
             p, gone = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err), None
 

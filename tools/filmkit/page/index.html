@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>审片</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+  <section id="stage" aria-label="画面">
+    <div id="frame">
+      <div id="marks"></div>
+      <div class="tag" id="tagMain"></div><div class="tag" id="tagOther"></div>
+    </div>
+    <div id="hud" aria-hidden="true"></div>
+    <div id="empty" hidden></div>
+    <div id="board" hidden></div>
+  </section>
+
+  <aside id="side" aria-label="意见">
+    <header>
+      <div><h1 id="name"></h1><p id="count"></p><p id="news"></p></div>
+      <button id="toBoard" class="plain" hidden></button>
+      <svg id="ring" viewBox="0 0 36 36" width="36" height="36" role="img"><circle cx="18" cy="18" r="14.5"/><circle id="arc" cx="18" cy="18" r="14.5" pathLength="100"/></svg>
+    </header>
+    <section id="note">
+      <textarea id="text" rows="1" aria-label="意见"></textarea>
+      <div id="more"><div>
+        <p id="where"></p>
+        <div class="row"><button id="save" class="fill"></button><button id="cancel" class="fill">取消</button></div>
+      </div></div>
+      <div id="tags" role="group" aria-label="标签"></div>
+    </section>
+    <section id="check" hidden></section>
+    <section id="seg"></section>
+    <section id="list"></section>
+    <footer><button id="finish" class="big main"></button><p id="link" role="status"></p></footer>
+  </aside>
+
+  <section id="deck" aria-label="播放与时间轴">
+    <div id="bar">
+      <div class="lead"><span id="clock"></span><button id="ver" class="cap" aria-haspopup="true"></button></div>
+      <div class="mid"><div class="set"><button id="prev" class="ico"></button><button id="play" class="ico big"></button><button id="next" class="ico"></button></div><button id="todo" class="plain"></button></div>
+      <div class="tail"><div class="set"><button id="duo" class="ico"></button><button id="rate" class="ico txt" aria-haspopup="true"></button><button id="vol" class="ico" aria-haspopup="true"></button><button id="opts" class="ico" aria-haspopup="true"></button><button id="full" class="ico"></button></div></div>
+    </div>
+    <div id="tl"></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="keys"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

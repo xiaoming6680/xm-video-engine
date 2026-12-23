@@ -12,21 +12,24 @@ export function parseEnc(text: string): EncChoice {
   return text as EncChoice;
 }
 
-/** 从 -c:v 到像素格式的参数。crf：和 x264 的刻度差不多，显卡编码器用它当恒定质量的值。 */
-export function encodeArgs(e: Encoder, o: { crf: string; preset?: string; x264: string; quick: boolean }): string[] {
-  const q = o.crf;
+/**
+ * 从 -c:v 到像素格式的参数。crf：和 x264 的刻度差不多，显卡编码器用它当恒定质量的值。
+ * 每秒一个关键帧（-g）：审片页直接放原片就能随手拖，不用另外转一份预览；默认的 250 帧要等四秒才有一个。
+ */
+export function encodeArgs(e: Encoder, o: { crf: string; preset?: string; x264: string; quick: boolean; fps: number }): string[] {
+  const q = o.crf, g = ['-g', String(Math.round(o.fps))];
   switch (e) {
-    case 'x264': return ['-c:v', 'libx264', '-preset', o.preset ?? (o.quick ? 'veryfast' : 'slow'), '-crf', q, '-pix_fmt', 'yuv420p', ...(o.quick ? [] : ['-tune', 'grain']), '-x264-params', o.x264];
+    case 'x264': return ['-c:v', 'libx264', '-preset', o.preset ?? (o.quick ? 'veryfast' : 'slow'), '-crf', q, ...g, '-pix_fmt', 'yuv420p', ...(o.quick ? [] : ['-tune', 'grain']), '-x264-params', o.x264];
     // （-b:v 0：只按质量走，不设码率上限）
-    case 'nvenc': return ['-c:v', 'h264_nvenc', '-preset', o.quick ? 'p4' : 'p7', '-tune', 'hq', '-rc', 'vbr', '-cq', q, '-b:v', '0', '-spatial-aq', '1', '-temporal-aq', '1', '-pix_fmt', 'yuv420p'];
-    case 'amf': return ['-c:v', 'h264_amf', '-quality', o.quick ? 'speed' : 'quality', '-rc', 'cqp', '-qp_i', q, '-qp_p', q, '-qp_b', q, '-pix_fmt', 'yuv420p'];
-    case 'qsv': return ['-c:v', 'h264_qsv', '-preset', o.quick ? 'veryfast' : 'veryslow', '-global_quality', q, '-look_ahead', '0', '-pix_fmt', 'nv12'];
+    case 'nvenc': return ['-c:v', 'h264_nvenc', '-preset', o.quick ? 'p4' : 'p7', '-tune', 'hq', '-rc', 'vbr', '-cq', q, '-b:v', '0', '-spatial-aq', '1', '-temporal-aq', '1', ...g, '-pix_fmt', 'yuv420p'];
+    case 'amf': return ['-c:v', 'h264_amf', '-quality', o.quick ? 'speed' : 'quality', '-rc', 'cqp', '-qp_i', q, '-qp_p', q, '-qp_b', q, ...g, '-pix_fmt', 'yuv420p'];
+    case 'qsv': return ['-c:v', 'h264_qsv', '-preset', o.quick ? 'veryfast' : 'veryslow', '-global_quality', q, '-look_ahead', '0', ...g, '-pix_fmt', 'nv12'];
   }
 }
 
 /** 真的编几帧这个尺寸的画面，成了返回 null，不成返回 ffmpeg 说的第一句原因。 */
 async function tryEncoder(ffmpeg: string, e: Encoder, size: readonly [number, number]): Promise<string | null> {
-  const p = Bun.spawn([ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=s=${size[0]}x${size[1]}:r=60:d=0.2`, ...encodeArgs(e, { crf: '20', x264: '', quick: true }), '-f', 'null', '-'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' });
+  const p = Bun.spawn([ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=s=${size[0]}x${size[1]}:r=60:d=0.2`, ...encodeArgs(e, { crf: '20', x264: '', quick: true, fps: 60 }), '-f', 'null', '-'], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' });
   const timer = setTimeout(() => p.kill(), 20000); // 驱动坏了会一直挂着
   const [said] = await Promise.all([new Response(p.stderr).text(), p.exited]);
   clearTimeout(timer);
