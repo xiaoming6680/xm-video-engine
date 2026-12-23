@@ -15,23 +15,23 @@ export const makeShots = (song: AudioData) => {
     {
       id: 'title', from: 0, to: bar(1), mood: 'ember', back: smoke(), camera: { push: 0.15 }, enter: 'develop', leave: 'noise',
       words: [
-        { text: 'Night Signal', at: [960, 580], align: 'center', size: 210, face: '33g432w4g243', width: 1380, move: 'scatter', from: 0.15, dur: 0.9 },
-        { text: '夜航信号', at: [960, 690], align: 'center', size: 54, face: 'cckC', move: 'cross', from: 0.6 },
+        { text: 'Night Signal', at: [960, 580], align: 'center', size: 210, face: '55g555w5g555', width: 1380, move: 'scatter', from: 0.15, dur: 0.9 },
+        { text: '夜航信号', at: [960, 690], align: 'center', size: 54, face: 'CCkC', move: 'cross', from: 0.6 },
       ],
     },
     {
       id: 'arrive', from: bar(1), to: bar(2), mood: 'night', back: glowWall({ colors: ['#1c3f7a', '#0f2b57', '#6a3a1c'], size: 0.42 }), subject: body,
       camera: { push: 0.12, hand: 0.4 }, enter: 'flare', leave: 'dots', wordsLinger: 1 / 24,
-      words: [{ text: '她站在风里', at: [150, 560], size: 92, face: 'cCchc', move: 'cross', from: 0.35 }, { text: 'WAITING FOR AN ANSWER', at: [156, 625], size: 26, face: 'InterTight@500', tracking: 6, move: 'type', from: 0.7 }],
+      words: [{ text: '她站在风里', at: [150, 560], size: 92, face: 'CCCkC', move: 'cross', from: 0.35 }, { text: 'WAITING FOR AN ANSWER', at: [156, 625], size: 26, face: 'InterTight@500', tracking: 6, move: 'type', from: 0.7 }],
     },
     {
       id: 'look', from: bar(2), to: bar(3), mood: 'golden', back: glowWall(), subject: face, camera: { push: 0.08, pan: [30, 0] }, enter: 'flash', leave: 'gleam',
-      words: [{ text: '抬头', at: [1640, 230], size: 128, face: 'Cc', vertical: true, move: 'flick', from: 0.3 }],
+      words: [{ text: '抬头', at: [1640, 230], size: 128, face: 'C', vertical: true, move: 'flick', from: 0.3 }],
     },
     {
       id: 'rush', from: bar(3), to: bar(4), mood: 'blaze', back: tunnel({ color: '#2456e0', rays: (t) => Math.min(1, t * 1.4), speed: 3 }), enter: 'flash', leave: 'fling',
       effects: (t) => [{ type: 'flyDust', travel: t * 14, speed: 14, amount: 1.4 }, { type: 'rush', amount: 0.04 + 0.1 * t * t }],
-      words: [{ text: 'closer', at: [960, 640], align: 'center', size: 330, face: '33w4g3', width: 1500, move: 'slam', from: 0.02, out: 'stretch', till: 1.75 }],
+      words: [{ text: 'closer', at: [960, 640], align: 'center', size: 330, face: '55w5g5', width: 1500, move: 'slam', from: 0.02, out: 'stretch', till: 1.75 }],
     },
     {
       id: 'drop', from: bar(4), to: bar(5), mood: 'neon', back: glowWall({ colors: ['#ff2e93', '#16c8ff', '#4a1fb0'], size: 0.5 }), subject: face,
@@ -41,15 +41,15 @@ export const makeShots = (song: AudioData) => {
     {
       id: 'answer', from: bar(5), to: bar(6), mood: 'neon', back: glowWall({ colors: ['#16c8ff', '#ff2e93'], size: 0.6 }), subject: { ...body, height: 1000, at: [760, 1050], flip: true },
       camera: { push: 0.18 }, enter: 'flash', leave: 'dots',
-      words: [{ text: '收到', at: [1120, 640], size: 260, face: 'Cc', move: 'slam', from: 0.05, out: 'drop', till: 1.7 }, { text: 'signal received', at: [1132, 720], size: 44, face: '3p4', move: 'step', from: 0.35, out: 'drop', till: 1.75 }],
+      words: [{ text: '收到', at: [1120, 640], size: 260, face: 'C', move: 'slam', from: 0.05, out: 'drop', till: 1.7 }, { text: 'signal received', at: [1132, 720], size: 44, face: '4p4', move: 'step', from: 0.35, out: 'drop', till: 1.75 }],
     },
     {
       id: 'quiet', from: bar(6), to: bar(7), mood: 'void', back: null, subject: { ...face, height: 1400, at: [1010, 1420] }, camera: { push: 0.06 }, enter: 'develop', leave: 'black',
-      words: [{ text: '天亮之前', at: [130, 900], size: 64, face: 'cckc', move: 'scatter', from: 0.4, out: 'burn', till: 1.7 }],
+      words: [{ text: '天亮之前', at: [130, 900], size: 64, face: 'CCkC', move: 'scatter', from: 0.4, out: 'burn', till: 1.7 }],
     },
     {
       id: 'end', from: bar(7), to: song.duration, mood: 'ember', back: smoke({ color: '#2a4fae', base: '#090c14' }), camera: { push: 0.1 }, enter: 'develop', leave: ['black', { dur: 0.6 }],
-      words: [{ text: 'Night Signal', at: [960, 560], align: 'center', size: 92, face: '33g432w4g243', move: 'pop', from: 0.3 }, { text: '把这里换成你的片子', at: [960, 640], align: 'center', size: 34, face: 'c', tracking: 8, move: 'type', from: 0.8 }],
+      words: [{ text: 'Night Signal', at: [960, 560], align: 'center', size: 92, face: '55g555w5g555', move: 'pop', from: 0.3 }, { text: '把这里换成你的片子', at: [960, 640], align: 'center', size: 34, face: 'c', tracking: 8, move: 'type', from: 0.8 }],
     },
   ]);
 };

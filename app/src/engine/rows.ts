@@ -1,8 +1,8 @@
 // 一行写一段字：内容、位置、字体、怎么进来、停多久、怎么走。镜头表的 words 里直接列，不用自己排版、算时间、写画布代码：
 //
 //   words: [
-//     { text: 'NIGHT SIGNAL', at: [120, 860], size: 150, face: '33wg2433g3', move: 'scatter', from: 0.1, out: 'drop', till: 1.8 },
-//     { text: '夜航信号', at: [124, 950], size: 56, face: 'cckC', move: 'cross', from: 0.25 },
+//     { text: 'NIGHT SIGNAL', at: [120, 860], size: 150, face: '55wg5555g5', move: 'scatter', from: 0.1, out: 'drop', till: 1.8 },
+//     { text: '夜航信号', at: [124, 950], size: 56, face: 'CCkC', move: 'cross', from: 0.25 },
 //     { lyric: 12, at: [960, 980], align: 'center', size: 64, move: 'scatter' },          // 第 12 行歌词：唱到哪个词，哪个词进来
 //   ]
 //   words: (g) => g.lyricRows({ at: [960, 980], align: 'center', size: 60 })                // 这个镜头里唱到的每一行
@@ -10,7 +10,7 @@
 // 歌词只写行号：内容由引擎从 data/lyrics.json 取，不用打开歌词文件，也不会进对话。
 // face  一串代号，一个代号管一个字，不够长就重复最后一个：1–6 正文由细到粗，p 像素字，w 拉宽的像素字，g 哥特体，o 圆角宽体，
 //       i 衬线斜体；中文 c 宋体、C 粗宋、h 黑体、k 像素字。也可以写一个字体名（'InterTight@700'、'NotoSansSC-900'）。
-//       怎么混才好看：正文的粗细跳着来，一个词最多插一个 w、一个 g，放在中间（docs/文字动法.md）
+//       怎么混才好看：形状可以各样，粗细要接近（像素字、哥特体配 5；中文像素字配 C）；一个词最多插一个 w、一个 g；挨着的数字用同一种（docs/文字动法.md）
 // move  进场（textmoves.ts）：scatter 散开归位 | step 边数边对上 | type 进二退一打出来 | slam 砸下来 | cross 换位滑入（中文短句首选）|
 //       flick 各闪各的 | swap 轮流亮 | pop 直接到（默认）
 // out   离场：cut（默认）| stretch 拉长飞散 | untype 倒着删 | drop 各掉各的 | burn 变红烧掉。till 是开始走的时刻，不写就一直在

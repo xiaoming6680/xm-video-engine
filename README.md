@@ -83,7 +83,7 @@ npx skills add xiaoming6680/xm-video-engine --skill make-music-video
 { id: 'drop', from: bar(16), to: bar(18), mood: 'neon',
   back: '/assets/blender/hall',
   subject: { art: '/assets/cut/hero.png', height: 1200, at: [900, 1200] },
-  words: [{ text: '抬头', at: [1640, 230], size: 128, face: 'Cc', vertical: true, move: 'flick' }],
+  words: [{ text: '抬头', at: [1640, 230], size: 128, face: 'C', vertical: true, move: 'flick' }],
   camera: { push: 0.12, hand: 0.4 }, enter: 'flash', leave: 'dots', ghost: true }
 ```
 

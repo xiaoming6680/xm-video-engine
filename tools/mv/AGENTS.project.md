@@ -27,7 +27,7 @@
   id: 'door', from: bar(4), to: bar(6), mood: 'night',                       // 从第 4 小节到第 6 小节
   back: '/assets/blender/hall',                                            // 图片、渲好的三维镜头、视频帧，或者 smoke()、tunnel()、glowWall()
   subject: {{ art: '/assets/cut/hero.png', height: 900, at: [960, 1040] }},   // 抠好的立绘：自动按场景打光、会动、脚下有影子
-  words: [{{ text: '夜航', at: [160, 860], size: 160, face: 'Cc', move: 'scatter', from: 0.2, out: 'drop', till: 1.8 }},
+  words: [{{ text: '夜航', at: [160, 860], size: 160, face: 'C', move: 'scatter', from: 0.2, out: 'drop', till: 1.8 }},
           {{ lyric: 12, at: [960, 980], align: 'center', size: 60, move: 'cross' }}],     // 第 12 行歌词，唱到哪个词哪个词进来
   camera: {{ push: 0.12, hand: 0.4 }}, enter: 'flash', leave: 'dots', ghost: true,
 }},

@@ -15,7 +15,7 @@ test('样式里值是 undefined 的当没写', () => {
 });
 
 test('face：代号逐字挑字体，字体名原样用；中文、英文各有默认', () => {
-  expect(faceStyle('33wg', 'Echo').fonts).toBeFunction();
+  expect(faceStyle('55wg', 'Echo').fonts).toBeFunction();
   expect(faceStyle('cckC', '夜航').family).toBe('NotoSerifSC-400');
   expect(faceStyle('InterTight@700', 'Echo')).toEqual({ family: 'InterTight@700' });
   expect(faceStyle(undefined, '夜航').family).toBe('NotoSansSC-700');
