@@ -118,7 +118,7 @@ class Mv:
         return self.then(code, f"把 out/check/ 里的片子给人，带声音听：数字是不是踩在强拍上、段落对不对、字是不是唱到才亮。不对就照 {self.py} mv.py api tempo_map 改了重跑 song；对了就 {self.py} mv.py next")
 
     def serve(self, a: list[str]) -> int:
-        print("常驻预览：这条命令不会自己结束，放后台跑；关掉用 cd app 后 bun scripts/shot.ts --stop", flush=True)
+        print("预览开着不会自己结束，放后台跑；关掉用 cd app 后 bun scripts/shot.ts --stop", flush=True)
         return self.app("scripts/render.ts", "serve", *a)
 
     def look(self, a: list[str]) -> int:
