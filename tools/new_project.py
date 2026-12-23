@@ -1,6 +1,6 @@
-"""建一个 MV 项目。默认是空项目：引擎的工具都能原地用，要改或要用哪部分再复制进来。
+"""建一个 MV 项目（一般用 python mv.py new，它连渲染器和依赖一起装好）。默认是空项目：引擎的工具都能原地用，要改或要用哪部分再复制进来。
 
-  python tools/new_project.py ../我的新MV                 # 空项目：CLAUDE.md、docs/TREATMENT.md、audio/ data/ assets/ out/ refs/
+  python tools/new_project.py ../我的新MV                 # 空项目：AGENTS.md、mv.py、docs/TREATMENT.md、audio/ data/ assets/ out/ refs/
   python tools/new_project.py ../我的新MV app             # 加上 TypeScript 场景渲染器（要写 app 场景时）
   python tools/new_project.py ../我的新MV app analysis    # 模块可以一次给多个，也可以之后再加
 
@@ -14,6 +14,9 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mv import entry  # noqa: E402
 
 BASE = Path(__file__).resolve().parent.parent
 SKIP = shutil.ignore_patterns("node_modules", "__pycache__", "models", "work", "*.log", "_codex", "setup_structure.py")
@@ -36,26 +39,6 @@ def python_command():
     return " ".join(found) if found else f'"{Path(sys.executable).as_posix()}"'
 
 
-def claude_md(name, py="python"):
-    base = BASE.as_posix()
-    local = BASE / "docs" / "本机"
-    local_line = f"\n- 本机记录：`{local.as_posix()}/` 里的 `少返工.md`、`看参考片和审片.md` 开工前可以看（`旧_不用读/` 不用读）" if local.is_dir() else ""
-    return f"""# {name}
-
-MV 项目。引擎在 `{base}`：它是你的器官，管画面之外的事（分析歌、逐帧出片、留版本和逐段挑选、检查、配音配乐、交付），能力地图在 `docs/README.md`。画面由人或你来定，AE 式零件和效果库都是可选的。
-
-- 需求说不清时和人一步步确认：按能力地图「开工引导」，每步只问一两件事（目标、歌和范围、方向谁来定、大方向和参考、想要的几幕……），给具体的东西看，人点头再往下；人说的风格词先复述成两三种具体理解让人挑
-- 分析完歌先出确认片给人听（`cd app && bun scripts/render.ts beatcheck`；有歌词再加 `{py} {base}/tools/lyric_check.py`），拍子、段落、歌词对上了再定故事和画面
-- 人的要求和原话记进 `docs/TREATMENT.md`，开工前和被压缩后先重读它
-- 要换掉人认可过（锁定）的内容，先问
-- 歌词不进对话：只按行号和时间戳处理 `data/lyrics.src.lrc`
-- 参考片只放 `refs/`，只在本机对照，不进仓库、不发布
-- 浏览器里测试带声音的页面要静音{local_line}
-
-少返工：能跑脚本的不要自己写，只重渲改动的段落，认可的段落锁住；给人看的样片和成片都按 60 帧出，不为提速降到 30（30 帧只用于 `beatcheck`、`animatic` 确认片）。多方向候选、查论文、独立评审、逐帧检查、高画质这些环节，片子需要就用。用得上的工具：每版用 `{py} {base}/tools/film.py add` 收、让人逐段挑和锁定；看动起来的样子（`{base}/tools/qa/review.py` 联系表、洋葱皮，app 的 `render.ts curves`）；交付前过一遍技术问题（`{py} {base}/tools/qa/selfcheck.py`）；评审提示词（`{base}/docs/检查和评审.md`）。
-"""
-
-
 def treatment(name):
     tpl = (BASE / "docs" / "TREATMENT模板.md").read_text(encoding="utf-8")
     return tpl.replace("《歌名》", f"《{name}》")
@@ -65,7 +48,7 @@ def write_new(path, text):
     if path.exists():
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def copy_dir(src, dst, ignore):
@@ -105,7 +88,8 @@ def add(dst, m, vertical):
         point_shared(dst / "tts" / "common.py", BASE / "tts")
         shutil.copy(BASE / "tools" / "ffmpeg_path.py", dst / "tts" / "ffmpeg_path.py")  # common.py 要用
     elif m == "skills":
-        copy_dir(BASE / ".claude" / "skills", dst / ".claude" / "skills", SKIP)
+        for d in (".claude", ".agents"):
+            copy_dir(BASE / d / "skills", dst / d / "skills", SKIP)
 
 
 def main():
@@ -124,7 +108,9 @@ def main():
     for d in ("audio", "data", "assets", "out", "refs"):
         (dst / d).mkdir(exist_ok=True)
     py = python_command() if fresh else "python"
-    write_new(dst / "CLAUDE.md", claude_md(dst.resolve().name, py))
+    if fresh:                                  # 老项目的 CLAUDE.md 是人写过的，补模块时不动它，也不塞别的入口
+        for rel, text in entry.files(dst.resolve().name, BASE, py).items():
+            write_new(dst / rel, text)
     write_new(dst / "docs" / "TREATMENT.md", treatment(dst.resolve().name))
     write_new(dst / "README.md", f"# {dst.resolve().name}\n\n方向和人的决定在 `docs/TREATMENT.md`。\n")
     if not (dst / "LICENSE.engine").exists():  # 引擎的许可：GPL-3.0 全文；分部分的说明和第三方 MIT 声明在 NOTICE.engine.md、LICENSES.engine/
@@ -142,7 +128,7 @@ def main():
         add(dst, m, a.vertical)
     print(("建好了：" if fresh else "加好了：") + str(dst))
     if fresh:
-        print(f"下一步：cd 进项目，{py} {BASE.as_posix()}/analysis/run.py 歌.flac；能力地图 {BASE.as_posix()}/docs/README.md")
+        print(f"下一步：cd 进项目，先完整读 AGENTS.md，再 {py} mv.py next")
 
 
 if __name__ == "__main__":

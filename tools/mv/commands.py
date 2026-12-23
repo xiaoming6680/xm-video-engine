@@ -53,7 +53,7 @@ def flag(args: list[str], name: str) -> bool:
 
 class Mv:
     def __init__(self) -> None:
-        self.root, self.py = find_root(Path.cwd()), doctor.python_cmd()
+        self.root, self.py = find_root(Path.cwd()), doctor.python_command()
 
     def then(self, code: int, text: str) -> int:
         print(f"\n下一步：{text}" if code == 0 else "\n没成功：照上面的报错改；看不懂就把报错原样告诉做片的人")
@@ -150,7 +150,12 @@ class Mv:
 
     def gen(self, a: list[str]) -> int:
         code = sh([sys.executable, script(self.root, "tools/gen.py"), *a], self.root)
+        if code == 0 and not any(x.startswith("--") and x not in ("--file", "--provider", "--jobs") for x in a):
+            print(f"\n下一步：把图写进镜头表（{self.py} mv.py api actor 看立绘怎么放），再 look")
         return code
+
+    def film(self, a: list[str]) -> int:
+        return sh([sys.executable, script(self.root, "tools/film.py"), *(a or ["status"])], self.root)
 
     def api(self, a: list[str]) -> int:
         return api.run(self.root, a[0] if a else None, self.py)
@@ -176,4 +181,4 @@ def run(argv: list[str], usage: str) -> int:
     return f(argv[1:])
 
 
-COMMANDS = ("doctor", "new", "next", "song", "serve", "look", "render", "check", "deliver", "gen", "api")
+COMMANDS = ("doctor", "new", "next", "song", "serve", "look", "render", "check", "deliver", "gen", "film", "api")

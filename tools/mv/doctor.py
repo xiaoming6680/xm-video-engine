@@ -8,6 +8,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from new_project import python_command
+
 ENGINE = Path(__file__).resolve().parents[2]
 PIP_CN = "https://pypi.tuna.tsinghua.edu.cn/simple"
 NPM_CN = "https://registry.npmmirror.com"
@@ -23,16 +25,6 @@ class Item:
     note: str            # 找到了：版本、位置；没找到：干什么用的
     fix: list[str]       # 装它的命令；空的 = 要人自己装
     must: bool = True    # 没有它就做不了片
-
-
-def python_cmd() -> str:
-    """在这台电脑上怎么敲 Python：python 是商店的占位程序时（Windows 常见）写 py -3.x。"""
-    if os.name != "nt":
-        return "python3" if shutil.which("python3") else "python"
-    hit = shutil.which("python")
-    if hit and "WindowsApps" not in hit:
-        return "python"
-    return f"py -{sys.version_info.major}.{sys.version_info.minor}" if shutil.which("py") else f'"{sys.executable}"'
 
 
 def missing(mods: dict[str, str]) -> list[str]:
@@ -110,7 +102,7 @@ def run(fix: bool, cn: bool, app: Path | None) -> int:
                 print(f"{i.name} 没装上，照上面的报错处理；网络慢就加 --cn 用国内镜像")
         print("\n装完再查一遍：")
         ready = report(survey(cn, app))
-    py = python_cmd()
+    py = python_command()
     where = f"{py} mv.py" if app else f'{py} "{ENGINE / "mv.py"}"'
     if ready:
         print(f"\n可以开工。下一步：{where} {'next' if app else 'new <项目目录> --song <歌的路径>'}")

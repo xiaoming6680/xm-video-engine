@@ -54,7 +54,7 @@ def steps(root: Path) -> list[Step]:
     return [
         Step("歌", song is not None, song.name if song else "", "问做片的人要歌的文件，放进 audio/", "song <歌的路径>", ask=song is None),
         Step("分析歌", audio.is_file() and "读不懂" not in info, info, "分析节拍、段落、鼓点、歌词", "song"),
-        Step("方向", filled(root / "docs/TREATMENT.md"), "写在 docs/TREATMENT.md", "先和做片的人确认：做到什么水准、横屏还是竖屏、想要什么感觉、方向谁来定。一次只问一两件，答案连原话记进 docs/TREATMENT.md；他说「你定」就自己定", None, ask=True),
+        Step("方向", filled(root / "docs/TREATMENT.md"), "写在 docs/TREATMENT.md", "先和做片的人确认：做到什么水准、横屏还是竖屏、想要什么感觉、方向谁来定。一次只问一两件，答案连原话记进 docs/TREATMENT.md；人说「你定」就自己定", None, ask=True),
         Step("镜头表", shots.is_file() and not same(shots, ENGINE / "app/src/shots.ts"), "app/src/shots.ts", "app/src/shots.ts 现在是示例片：换成这支片的镜头，先做最能代表方向的一幕，给人看过再铺开", "api shot"),
         Step("看图", (root / "out/look").is_dir() and any((root / "out/look").iterdir()), "out/look/", "看刚写的镜头对不对", "look"),
         Step("出片", bool(film), film[0].name if film else "", "出一版给人看", "render --draft"),

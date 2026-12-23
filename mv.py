@@ -12,6 +12,7 @@
   python mv.py check [视频]             交付自检：黑帧、出错帧、闪光、音画对没对上、声音爆不爆
   python mv.py deliver [视频]           正式版：换上原曲音轨、压住峰值、再自检一遍
   python mv.py gen […]                  按 assets/prompts.json 生成图片等素材（哪家的模型都行，没有密钥就由你自己的生图工具出）
+  python mv.py film [add 视频 | page | …]    收一版、逐段挑、锁定认可的段落（退回不丢东西）
   python mv.py api [词]                 查怎么用：不写词列出全部模块；写模块名（shot、moods、rows）打印它的说明；写别的词就搜（如 雾、撕裂）
 
 每条命令跑完都会说下一步。出错时照最后一行说的做；还不行就把那几行原样告诉做片的人。

@@ -36,12 +36,12 @@ class Make(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.d = Path(t.name)
 
-    def test_claude_md_uses_that_command(self):
+    def test_entry_uses_that_command(self):
         with mock.patch.object(N, "python_command", lambda: "py -3.99"), mock.patch.object(sys, "argv", ["x", str(self.d / "片_Film")]), \
                 mock.patch("builtins.print"):
             N.main()
-        text = (self.d / "片_Film/CLAUDE.md").read_text(encoding="utf-8")
-        self.assertIn(f"`py -3.99 {N.BASE.as_posix()}/tools/film.py add`", text)
+        text = (self.d / "片_Film/AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("`py -3.99 mv.py next`", text)
         self.assertNotIn("`python ", text)
 
     def test_private_plates_stay_home(self):
