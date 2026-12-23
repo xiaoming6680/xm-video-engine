@@ -1,4 +1,4 @@
-"""tools/gen.py 的测试：接口全是本机起的假服务器，不联外网、不碰真的 Codex、不花钱。
+"""tools/gen.py 和 tools/codex_gen.py 的测试：接口全是本机起的假服务器，不联外网、不碰真的 Codex、不花钱。
 
   python -m unittest tools/test_gen.py
 """
@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -495,6 +496,27 @@ class Command(Base):
     def argv(self):
         return json.loads((self.d / "argv.json").read_text(encoding="utf-8"))
 
+    def codex_gen(self, args):
+        with mock.patch.object(sys, "argv", ["tools/codex_gen.py", *args]):
+            runpy.run_path(str(TOOLS / "codex_gen.py"), run_name="__main__")
+
+    def test_old_codex_gen_command(self):
+        """老入口：发给 Codex 的命令和提示词一字不差，日志还在 _codex/，--list、跳过、after 照旧；有别家的密钥也不换。"""
+        self.write({"_style": "Ink style.", "bg": {"out": "assets/bg/a.png", "prompt": "A city", "size": "Wide 16:9, 1920x1080."},
+                    "ch": {"out": "assets/ch.png", "edit": "Edit it.", "ref": ["assets/bg/a.png", "src.png"], "after": "bg"}})
+        self.assertEqual(self.go("--list", main=self.codex_gen), "     bg\n     ch\n")
+        out = self.go("bg", key="ARK_API_KEY", main=self.codex_gen)
+        self.assertRegex(out, r"(?m)^ok   bg +\d+s  assets/bg/a\.png")
+        head = ["exec", "--skip-git-repo-check", "--sandbox", "workspace-write"]
+        text = "Generate an image: A city Ink style. Wide 16:9, 1920x1080. Save it as assets/bg/a.png"
+        self.assertEqual(self.argv(), [*head, text])
+        self.assertEqual((self.d / "assets/_codex/bg.txt").read_text(encoding="utf-8"), text)
+        self.assertIn("thinking ***", (self.d / "assets/_codex/bg.log").read_text(encoding="utf-8"))
+        self.go("--file", "assets/prompts.json", "--jobs", "2", main=self.codex_gen)
+        self.assertEqual(self.argv(), [*head, "Edit it. Save it as assets/ch.png", "-i", "assets/bg/a.png", "-i", "src.png"])
+        self.assertEqual(self.go("--list", main=self.codex_gen), "have bg\nhave ch\n")
+        self.assertEqual(self.web.seen, [])
+
     def test_auto_picks_codex_and_reports(self):
         self.write({"a": {"out": "a.png", "prompt": "fail"}, "b": {"out": "b.png", "prompt": "ok"}})
         out = self.go("b")
@@ -583,7 +605,7 @@ class AgentDraws(Base):
     def test_as_a_real_command(self):
         """真的开一个进程跑：输出是 UTF-8，退出码 3。"""
         self.write({"图": {"out": "a.png", "prompt": "x"}})
-        for tool in ("gen.py",):
+        for tool in ("gen.py", "codex_gen.py"):
             r = subprocess.run([sys.executable, str(TOOLS / tool)], cwd=self.d, capture_output=True, timeout=60, env={k: v for k, v in os.environ.items() if k != "PYTHONUTF8"})
             self.assertEqual(r.returncode, 3, r.stderr.decode("utf-8", "replace"))
             self.assertIn("待生成清单", r.stdout.decode("utf-8"))
