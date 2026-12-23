@@ -32,12 +32,17 @@ function status(s) {
   if (v?.vs && changes(s).length) return ['news', '新版有改动'];
   return ['', p.plan && !p.plan_ok ? '打算待确认' : S.versions.some((x) => covers(x, s)) ? '未表态' : '尚无画面'];
 }
+/** 验收一条意见时循环播放哪几秒：前后各一点，不放到别的段落去；意见正好在切换点上，就把切换前后都放进来。 */
+function around(s, t) {
+  const a = t - s.t0 < 0.5 ? t - 1.2 : Math.max(s.t0, t - 1.2), b = s.t1 - t < 0.4 ? t + 1.2 : Math.min(s.t1, t + 2.8);
+  return [near(Math.min(a, b - 1.5), ...film), near(b, ...film)];
+}
 /** 还要看的：上一轮的意见逐条验收，新版改动过的地方；第一次看就是没表态的段落。按时间排。 */
 function todo() {
   const v = newest(), out = [];
   for (const s of S.segments) {
     const [state] = status(s), done = said(s, ['done']);
-    if (done.length) out.push(...done.map((c) => ({ kind: 'check', id: c.id, t: c.t, loop: [Math.max(film[0], c.t - 1.2), Math.min(film[1], c.t + 2.8)] })));
+    if (done.length) out.push(...done.map((c) => ({ kind: 'check', id: c.id, t: c.t, loop: around(s, c.t) })));
     else if (state === 'news') out.push(...changes(s).map(([a, b]) => ({ kind: 'change', id: `${s.id}@${a}`, t: a, loop: [Math.max(film[0], a - 0.5), Math.min(film[1], b + 0.5)] })));
     else if (!state && !v?.vs && covers(v, s)) out.push({ kind: 'seg', id: s.id, t: s.t0 });
   }

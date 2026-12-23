@@ -155,7 +155,7 @@ function blocks() {
       g.onpointerdown = (e) => {
         e.stopPropagation(); g.setPointerCapture(e.pointerId); g.classList.add('on');
         const bar0 = x.bar;
-        g.onpointermove = (m) => { const r = $('track').getBoundingClientRect(), k = near(nearest(((m.clientX - r.left) / r.width) * D.duration), parts[i - 1].bar + 1, (parts[i + 1]?.bar ?? bars()) - 1); if (k !== x.bar) { x.bar = k; g.style.left = `${X(barTime(k))}px`; shown = view(); chart(); hud(`第 ${k + 1} 小节，${clock(barTime(k))}`); } };
+        g.onpointermove = (m) => { const r = $('track').getBoundingClientRect(), k = near(nearest(((m.clientX - r.left) / r.width) * D.duration), parts[i - 1].bar + 1, (parts[i + 1]?.bar ?? bars()) - 1); if (k !== x.bar) { x.bar = k; const l = X(barTime(k)), box0 = $('secs').querySelectorAll('.sec')[i - 1]; g.style.left = box.style.left = `${l}px`; box.style.width = `${X(b) - l - 2}px`; box0.style.width = `${l - box0.offsetLeft - 2}px`; shown = view(); last = {}; chart(); hud(`第 ${k + 1} 小节，${clock(barTime(k))}`); } };
         g.onpointerup = () => { const k = x.bar; if (k !== bar0) { x.bar = bar0; step(); x.bar = k; changed.parts = true; } render(); };
       };
       all.push(g);
