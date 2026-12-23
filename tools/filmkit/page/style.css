@@ -133,6 +133,8 @@ dialog h2 { font-size: 17px; margin-bottom: 16px; } dialog dl { display: grid; g
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 22px; margin-bottom: 36px; } .card video, .card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 14px; } .card p { margin: 10px 2px 0; } .card textarea { margin-top: 10px; } .card.yes video, .card.yes img { box-shadow: 0 0 0 3px var(--green); } .card.no { opacity: .55; }
 #board table { width: 100%; border-collapse: collapse; } #board td { padding: 12px 18px 12px 0; border-top: .5px solid var(--hair); vertical-align: top; } #board td:first-child { white-space: nowrap; } #board td small { display: block; } #board td:last-child { width: 34%; padding-right: 0; }
 
+body.early #note, body.early #seg, body.early #list > *, body.early .mid, body.early .tail, body.early #ring { display: none; }
+
 /* 全屏：只剩画面，动一下鼠标，控制条浮出来 */
 body.full #app { padding: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); } body.full #stage, body.full #side { grid-area: 1 / 1; }
 body.full #side { background: none; box-shadow: none; pointer-events: none; overflow: visible; } body.full #side > :not(#note, #check) { display: none; } body.full #side > *::before { display: none; }

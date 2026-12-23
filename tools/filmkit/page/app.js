@@ -12,7 +12,7 @@ const OPEN = ['draft', 'open', 'done'], near = (x, a, b) => Math.min(b, Math.max
 const remember = (k, v) => { try { if (v === undefined) return localStorage.getItem(`film.${k}`); localStorage.setItem(`film.${k}`, v); } catch { /* 浏览器不让存就不记 */ } return null; };
 const make = (tag, cls, ...kids) => { const x = document.createElement(tag); if (cls) x.className = cls; x.append(...kids); return x; };
 
-const ui = { seg: null, form: null, focus: null, submitted: false, undo: [], redo: [] };
+const ui = { seg: null, form: null, focus: null, submitted: false, fresh: false, undo: [], redo: [] };
 let S, film, player, line;
 
 // ---------------------------------------------------------------- 查
@@ -165,6 +165,7 @@ function go(step) {
   $('toast').hidden = true;
   const list = todo().filter((x) => x.id !== ui.focus?.id);
   if (!list.length) { ui.focus = null; player.loop = null; render(); hud('没有待看的内容'); return; }
+  if (ui.fresh) { ui.fresh = false; look(list[0]); return; }                            // 新版刚到：从第一处看起
   const t = ui.focus?.t ?? player.now(), at = step > 0 ? list.find((x) => x.t > t + 0.05) ?? list[0] : list.findLast((x) => x.t < t - 0.05) ?? list.at(-1);
   look(at);
 }
@@ -200,13 +201,14 @@ function render() {
   $('vol').innerHTML = icon(player.volume ? 'volume' : 'mute');
   $('opts').classList.toggle('on', !!player.only || (!!player.loop && !ui.focus) || player.hq);
   $('empty').hidden = !!S.versions.length || topics > 0; $('empty').textContent = 'Agent 收录版本后，画面将自动出现在此处。';
+  document.body.classList.toggle('early', !S.versions.length);                          // 还没有画面：只留方向、打算和提交
   if (!S.versions.length && topics) $('board').hidden = false;
   if (!$('board').hidden) renderBoard();
   // 时间轴
   let n = 0;
   line.set({
     r0: film[0], r1: film[1], bars: S.bars, bands: news?.vs ? news.changed ?? [] : [],
-    segs: states.map(([s, state, word]) => ({ id: s.id, t0: s.t0, t1: s.t1, name: named(s), state, title: `${named(s)}  ${clock(s.t0)}–${clock(s.t1)}  ${word}`, has: S.versions.some((x) => covers(x, s)), now: s === ui.seg })),
+    segs: states.map(([s, state, word]) => ({ id: s.id, t0: s.t0, t1: s.t1, name: named(s), state, title: `${named(s)}  ${clock(s.t0)}–${clock(s.t1)}  ${word}`, has: S.versions.some((x) => covers(x, s)) })),
     pins: S.comments.toSorted((a, b) => a.t - b.t).map((c) => ({ id: c.id, t: c.t, n: ++n, state: c.state === 'ok' ? 'ok' : c.state === 'done' ? 'done' : isKeep(c) ? 'keep' : '', title: `${clock(c.t)}  ${words(c)}` })),
   });
   line.strip(news);
@@ -323,13 +325,14 @@ function renderBoard() {
 function finish() {
   if ($('finish').disabled) return;
   const rest = S.segments.filter((s) => !pick(s).pick && !said(s).length), all = Object.assign(make('textarea', 'field'), { rows: 2, placeholder: '针对整片的意见，可不填', value: S.overall ?? '' });
-  const yes = make('button', 'big', rest.length ? `认可其余 ${rest.length} 段并提交` : '提交'), only = make('button', 'big', '仅提交意见');
+  const early = !S.versions.length, plans = S.segments.filter((s) => pick(s).plan && !pick(s).plan_ok), more = early ? plans : rest;
+  const yes = make('button', 'big', !more.length ? '提交' : early ? `同意其余 ${more.length} 项打算并提交` : `认可其余 ${more.length} 段并提交`), only = make('button', 'big', '仅提交意见');
   all.oninput = () => setOverall(all.value); yes.onclick = () => send(true); only.onclick = () => send(false);
   all.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); yes.click(); } };
   const wide = $('finish').offsetWidth;
   for (const x of [all, yes, only]) x.style.width = `${wide}px`;
-  if (rest.length) hint(yes, `未表态的段落：${rest.map(named).join('、')}`);
-  pour($('finish'), [{ node: all }, { node: yes, tint: 'var(--blue)' }, ...(rest.length ? [{ node: only }] : [])], { way: 'stack', label: '提交', closed: () => renderFoot() });
+  if (more.length) hint(yes, `尚未表态：${more.map(named).join('、')}`);
+  pour($('finish'), [{ node: all }, { node: yes, tint: 'var(--blue)' }, ...(more.length ? [{ node: only }] : [])], { way: 'stack', label: '提交', closed: () => renderFoot() });
   yes.focus({ preventScroll: true });
 }
 async function send(approve_rest) {
@@ -498,10 +501,10 @@ watch((why, before) => {
 });
 /** 来了新版：正在写、正在看就只说一声，由人决定什么时候看。 */
 function arrive(v, first) {
-  ui.submitted = false;
+  ui.submitted = false; ui.fresh = true;
   const checks = S.comments.filter((c) => c.state === 'done').length, n = v.changed?.length ?? 0;
   if (first) { $('board').hidden = true; player.use(v).then(() => { player.seek(Math.max(film[0], v.t0)); render(); }); return; }
-  toast([`已收到 ${v.id}`, checks ? `${checks} 条意见待验收` : '', n ? `${n} 处画面有改动` : ''].filter(Boolean).join('，') + '。', '开始查看', () => { ui.focus = { t: film[0] - 1 }; go(1); }, 60000);
+  toast([`已收到 ${v.id}`, checks ? `${checks} 条意见待验收` : '', n ? `${n} 处画面有改动` : ''].filter(Boolean).join('，') + '。', '开始查看', () => go(1), 60000);
 }
 
 try {

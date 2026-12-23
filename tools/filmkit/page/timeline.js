@@ -4,7 +4,7 @@ const el = (cls, parent, tag = 'div') => { const x = document.createElement(tag)
 
 export class Timeline {
   model = { r0: 0, r1: 1, segs: [], pins: [], bands: [], bars: [], peaks: [], strip: null };
-  #w = 0; #hover = null;
+  #w = 0; #hover = null; #now = null;
   constructor(root, on) {
     this.root = root; this.on = on;
     this.pins = el('pins', root); this.segs = el('segs', root); this.wave = el('wave', root, 'canvas');
@@ -41,13 +41,13 @@ export class Timeline {
   }
 
   /** 播到哪一段了。 */
-  current(id) { for (const b of this.segs.children) b.classList.toggle('now', b.dataset.id === id); }
+  current(id) { this.#now = id; for (const b of this.segs.children) b.classList.toggle('now', b.dataset.id === id); }
 
   draw() {
     const { segs, pins } = this.model, w = this.#w;
     if (!w) return;
     this.segs.replaceChildren(...segs.map((s) => {
-      const b = el(`seg ${s.state}${s.now ? ' now' : ''}`, null), px = this.x(s.t1) - this.x(s.t0), h = 58;
+      const b = el(`seg ${s.state}${s.id === this.#now ? ' now' : ''}`, null), px = this.x(s.t1) - this.x(s.t0), h = 58;
       b.dataset.id = s.id; b.style.left = `${this.x(s.t0)}px`; b.style.width = `${Math.max(2, px - 2)}px`;
       const film = el('film', b);
       if (s.has) for (let x = 0, k = 0; x < px && k < 40; k++) { const c = el('cell', film), cw = this.thumb(c, s.t0 + ((x + 40) / px) * (s.t1 - s.t0), h); if (!cw) { c.remove(); break; } c.style.width = `${cw}px`; x += cw; }

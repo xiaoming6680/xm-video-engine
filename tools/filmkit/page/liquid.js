@@ -121,7 +121,7 @@ export function pour(anchor, items, { way = 'row', edge = anchor, align = 'cente
     });
   };
   const run = (now) => {
-    const dt = Math.min(0.034, (now - last) / 1000);
+    const dt = Math.min(0.12, (now - last) / 1000);           // 掉帧也按真实时间走，慢的电脑上不会拖长
     last = now; age += dt;
     for (const d of drops) { if (!leaving && !d.gone && age >= d.wait) { d.gone = true; d.aim(d.to, IN); d.s.w.damping = 0.82; d.s.h.damping = 0.86; } d.step(dt); }
     const done = drops.every((d) => (d.gone || leaving) && d.still);
