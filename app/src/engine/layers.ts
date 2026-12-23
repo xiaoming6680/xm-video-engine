@@ -89,7 +89,7 @@ import { FSPass, Layer2D, SCALE, W as CW, H as CH, clearRT, makeRT, rtScale, set
 import { linear } from './color';
 import { Fx, effectPad, shiftEffect, type Edge, type Effect, type EffectList } from './effects';
 import { Path } from './shape';
-import { shutterT } from './util';
+import { keepCrisp, shutterT } from './util';
 import { Space, cameraPose, defaultZoom, projectComp, type Camera, type SpaceOpts } from './space';
 import type { Footage } from './plate';
 
@@ -789,7 +789,10 @@ export class Comp {
     const pad = Math.ceil(effects.reduce((s, x) => s + effectPad(x, [w, h]), 0));
     // points the effects take in layer px (centres, anchors, a flare's source) move with the content into the padded buffer
     if (pad > 0) effects = effects.map((x) => shiftEffect(x, pad, pad));
-    const st = this.srcTime(l, tf);
+    // footage picks its frame by the frame's own time (Footage.shutter 0): remap that time, not the sub-frame's. Plate
+    // would otherwise shift a source time that does not run with the song (a freeze, a slow-down) by the sub-frame's
+    // offset, and a frozen picture would flip between two frames within the shutter
+    const st = l.footage ? keepCrisp(this.srcTime(l, this.clockAt(l, map(shutterT(songT, l.footage.shutter ?? 0)), off))) : this.srcTime(l, tf);
     const slot = `${e.key}@${off}`;
     const ck = cacheMode ? `${cacheMode === 'static' ? 'static' : tf}|${st}|${w}x${h}@${pxs}|${pad}|${JSON.stringify(effects, (_k, v) => (v instanceof THREE.Texture ? v.uuid : v))}` : null;
     const matrix = (p: number) => {

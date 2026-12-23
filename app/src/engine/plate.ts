@@ -51,6 +51,8 @@ export interface Footage {
   /** Frame size (px) once known, 0 before. */
   readonly width: number;
   readonly height: number;
+  /** PlateOptions.shutter: how much of the export's shutter picks the frame (0 = one frame for all sub-frames). */
+  readonly shutter?: number;
   prepare(t: number, t0?: number, t1?: number): Promise<void> | undefined;
   /** The picture at source time t; `clock` is the layer's comp time, which lights follow (a remapped source keeps the beat). */
   texture(t: number, clock?: number): THREE.Texture | null;
@@ -385,6 +387,8 @@ export class Plate implements Footage {
     frameUrl(this.o.src, this.o.first); // fail early on a template without a frame number
   }
 
+  get shutter() { return this.o.shutter ?? 0; }
+
   /** Loads the camera JSON, if any. */
   async init() {
     if (this.o.camera) this.cams = parseCameras(await fetchJson(this.o.camera, 'the per-frame camera'), this.o.first);
@@ -682,6 +686,7 @@ export class PlateSet {
     return {
       get width() { return set.width; },
       get height() { return set.height; },
+      get shutter() { return set.main.shutter; },
       prepare: (t, t0, t1) => set.prepare(t, t0, t1),
       texture: (t, clock = t) => set.texture(t, gains(clock)),
       premultiplied: () => true,

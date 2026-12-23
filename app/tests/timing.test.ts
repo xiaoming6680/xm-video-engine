@@ -1,6 +1,6 @@
 // 逐元素快门、按拍步进的时间、摄影表、手放抖动：bun test tests/timing.test.ts
 import { expect, test } from 'bun:test';
-import { shutterT, stepT, exposure, handJitter } from '../src/engine/util';
+import { keepCrisp, shutterT, stepT, exposure, handJitter } from '../src/engine/util';
 import { SUBFRAME } from '../src/engine/subframe';
 
 const near = (a: number, b: number, eps = 1e-9) => expect(Math.abs(a - b)).toBeLessThan(eps);
@@ -31,4 +31,12 @@ test('handJitter: steady within a step, new at the next, within amp', () => {
   const a = handJitter(0.51, 6, 2, 7), b = handJitter(0.6, 6, 2, 7), c = handJitter(0.67, 6, 2, 7);
   expect(a).toEqual(b); expect(c).not.toEqual(b);
   for (const v of [...a, ...c]) expect(Math.abs(v)).toBeLessThanOrEqual(2);
+});
+
+test('冻结的来源时间登记过以后，一帧的各个子帧都取同一刻', () => {
+  const keep = { ...SUBFRAME };
+  try {
+    const got = [-0.004, -0.001, 0.002, 0.004].map((d, k) => { Object.assign(SUBFRAME, { frame: 10, k, s: 0, t: 10 + d }); return shutterT(keepCrisp(3.6)); });
+    expect(got).toEqual([3.6, 3.6, 3.6, 3.6]);
+  } finally { Object.assign(SUBFRAME, keep); }
 });
