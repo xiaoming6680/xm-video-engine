@@ -85,6 +85,19 @@ async function ancestors(depth = 3): Promise<number[]> {
     out.push(up.pid);
     p = up;
   }
+  return process.env.MSYSTEM ? [...new Set([...out, ...(await gitBashAncestors(depth))])] : out;
+}
+/**
+ * 从 Git Bash 里启动时，Windows 的进程表接不上外面那几层（bash 起程序时换过一次进程，父进程号指着已经没了的那个），要问它自己的 ps：
+ * 每行是 PID PPID PGID WINPID …，WINPID 才是 Windows 的进程号。
+ */
+async function gitBashAncestors(depth: number): Promise<number[]> {
+  const ps = Bun.which('ps');
+  if (!ps) return [];
+  const text = await new Response(Bun.spawn([ps, '-l'], { stdout: 'pipe', stderr: 'ignore' }).stdout).text();
+  const rows = text.split('\n').map((l) => /^\s*[A-Z]?\s*(\d+)\s+(\d+)\s+\d+\s+(\d+)\s/.exec(l)).filter((m) => m !== null).map((m) => ({ pid: +m[1]!, ppid: +m[2]!, win: +m[3]! }));
+  const out: number[] = [];
+  for (let p = rows.find((r) => r.win === process.pid); p && out.length < depth;) { p = rows.find((r) => r.pid === p!.ppid); if (p) out.push(p.win); }
   return out;
 }
 
