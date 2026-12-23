@@ -27,7 +27,7 @@ export const EDGES: readonly Edge[] = ['none', 'clamp', 'wrap', 'mirror'];
 // ---- uniform ---------------------------------------------------------------------------------------------------------
 export type Uniforms = Record<string, THREE.IUniform>;
 /** 处理函数传给 uniform 的值：数、开关、纹理、写成数组的向量、一组向量。 */
-export type Value = number | boolean | readonly number[] | THREE.Texture | readonly THREE.Vector3[] | null;
+export type Value = number | boolean | readonly number[] | THREE.Texture | readonly THREE.Vector3[] | readonly THREE.Vector4[] | null;
 const MAKE: Record<string, () => unknown> = {
   float: () => 0, int: () => 0, bool: () => false, sampler2D: () => null,
   vec2: () => new THREE.Vector2(), vec3: () => new THREE.Vector3(), vec4: () => new THREE.Vector4(),
