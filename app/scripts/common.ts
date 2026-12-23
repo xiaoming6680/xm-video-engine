@@ -176,9 +176,9 @@ export function frameNames(times: readonly number[]): string[] {
   return times.map((t) => `f_${same.get(two(t))!.size > 1 ? t.toFixed(3).padStart(8, '0') : two(t).padStart(7, '0')}.png`);
 }
 
-/** 常驻预览（render.ts serve）开着的时候把自己写在这个文件里，shot.ts 靠它找过去。token 防别的网页乱发请求。 */
+/** 常驻预览（render.ts serve）开着的时候把自己写在这个文件里，别的命令靠它找过去（client.ts）。token 防别的网页乱发请求；version 见 serveVersion。 */
 export const SERVE_FILE = path.join(ROOT, 'out/.serve.json');
-export interface ServeInfo { pid: number; port: number; token: string; preview: string; page: Record<string, string>; started: string }
+export interface ServeInfo { pid: number; port: number; token: string; preview: string; page: Record<string, string>; started: string; version?: string }
 /**
  * 开着的常驻预览；没开就是 null。直接去问它，不查进程号：有的安全软件会让新进程第一次碰别的进程时卡三四秒，出图就快不起来了。
  */

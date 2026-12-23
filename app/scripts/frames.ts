@@ -1,8 +1,9 @@
 // 从页面收帧、存成 PNG：render.ts stills 和常驻预览（serve.ts）共用。
 //
-// 页面把原始像素直接发到本机的一个端口（src/engine/framepipe.ts），这边用 Bun 自带的 libdeflate 编码，1080p 一张几十毫秒。让浏览器自己编、
+// 页面把原始像素直接发到本机的一个端口（src/engine/framestream.ts），这边用 Bun 自带的 libdeflate 编码，1080p 一张几十毫秒。让浏览器自己编、
 // 再转成文字传出来要四五百毫秒，反复看图时大半时间都花在那上面。
 import type { Page } from 'playwright-core';
+import type { FrameFormat } from '../src/engine/readback';
 
 declare const window: any; // page.evaluate 里跑的那段用：__pdoom 是 main.ts 的导出接口
 
@@ -13,13 +14,14 @@ export type Samples = number | { min: number; max: number; tol: number };
 /** 显卡上的东西没了（WebGL 上下文丢失）：这一页再也画不出东西，要重新载入。 */
 export class ContextLost extends Error {}
 
-/** 从下到上的 RGBA 像素（WebGL 读回来的样子）→ PNG。成片不透明，不存透明度。 */
-export function encodePng(rgba: Uint8Array, w: number, h: number): Uint8Array {
+/** 像素 → PNG。rgba：从下到上，每像素 4 字节（WebGL 读回来的样子；成片不透明，不存透明度）；rgb24：从上到下，每像素 3 字节（src/engine/readback.ts）。 */
+export function encodePng(px: Uint8Array, w: number, h: number, format: FrameFormat = 'rgba'): Uint8Array {
   // 每行前面一个字节是滤波方式，0 = 不滤波：带颗粒的画面滤波省不了多少，还慢
   const rows = new Uint8Array((w * 3 + 1) * h);
-  for (let y = 0, d = 0; y < h; y++) {
+  if (format === 'rgb24') for (let y = 0; y < h; y++) rows.set(px.subarray(y * w * 3, (y + 1) * w * 3), y * (w * 3 + 1) + 1);
+  else for (let y = 0, d = 0; y < h; y++) {
     d++;
-    for (let s = (h - 1 - y) * w * 4, end = s + w * 4; s < end; s += 4, d += 3) { rows[d] = rgba[s]!; rows[d + 1] = rgba[s + 1]!; rows[d + 2] = rgba[s + 2]!; }
+    for (let s = (h - 1 - y) * w * 4, end = s + w * 4; s < end; s += 4, d += 3) { rows[d] = px[s]!; rows[d + 1] = px[s + 1]!; rows[d + 2] = px[s + 2]!; }
   }
   const deflated = Bun.deflateSync(rows, { library: 'libdeflate', level: 1 });
   // PNG 里要的是 zlib 格式：两个字节的头 + 压缩数据 + 原始数据的 Adler-32
@@ -35,6 +37,9 @@ export function encodePng(rgba: Uint8Array, w: number, h: number): Uint8Array {
   };
   return Buffer.concat([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), chunk('IHDR', head), chunk('IDAT', z), chunk('IEND', new Uint8Array())]);
 }
+
+/** 每像素几个字节。 */
+export const frameBytes = (f: FrameFormat) => (f === 'rgb24' ? 3 : 4);
 
 /** 错误说明的第一行，加上出错的是哪个文件里的哪个函数。 */
 export function brief(message: string): string {
@@ -53,11 +58,10 @@ export function grabber(page: Page): FrameGrabber {
   let got: Uint8Array | null = null;
   const server = Bun.serve({
     hostname: '127.0.0.1', port: 0,
-    fetch(req, srv) { return new URL(req.url).pathname === key && srv.upgrade(req, { data: { n: 0 } }) ? undefined : new Response(null, { status: 404 }); },
+    fetch(req, srv) { return new URL(req.url).pathname === key && srv.upgrade(req) ? undefined : new Response(null, { status: 404 }); },
     websocket: {
-      data: {} as { n: number },
       maxPayloadLength: 1 << 28, // 8K 一帧 133 MB
-      message(ws, m) { got = m as Uint8Array; ws.send(String(++ws.data.n)); },
+      message(ws, m) { got = m as Uint8Array; ws.send('ok'); },
     },
   });
   return {
@@ -68,7 +72,7 @@ export function grabber(page: Page): FrameGrabber {
         try {
           const k: number = await P.still(x, s, sh);
           await P.send(url);
-          return { k, w: P.width as number, h: P.height as number, failures: P.failures as Failure[], lost: P.contextLost() != null };
+          return { k, w: P.width as number, h: P.height as number, format: P.format as 'rgb24' | 'rgba', failures: P.failures as Failure[], lost: P.contextLost() != null };
         } catch (e) {
           if (P.contextLost() != null) return { lost: true as const };
           throw e;
@@ -76,8 +80,9 @@ export function grabber(page: Page): FrameGrabber {
       }, [t, samples, shutter, `ws://127.0.0.1:${server.port}${key}`] as const);
       if (r.lost) throw new ContextLost('显卡的 WebGL 上下文丢失');
       const px = got as Uint8Array | null;
-      if (!px || px.length !== r.w * r.h * 4) throw new Error(`像素没有收全：${px?.length ?? 0} 字节，应有 ${r.w * r.h * 4}`);
-      return { png: encodePng(px, r.w, r.h), samples: r.k, failures: r.failures };
+      const bytes = r.w * r.h * frameBytes(r.format);
+      if (!px || px.length !== bytes) throw new Error(`像素没有收全：${px?.length ?? 0} 字节，应有 ${bytes}`);
+      return { png: encodePng(px, r.w, r.h, r.format), samples: r.k, failures: r.failures };
     },
     stop: () => void server.stop(true),
   };
