@@ -1,4 +1,4 @@
-"""找外部程序（ffmpeg、ffprobe、bun），和用 ffprobe 读文件信息。只用标准库，哪个 Python 都能导入。
+"""找外部程序（ffmpeg、ffprobe、bun），编 AAC 的参数（AAC），和用 ffprobe 读文件信息。只用标准库，哪个 Python 都能导入。
 
   from ffmpeg_path import FFMPEG, FFPROBE, MediaError, cli, ffmpeg, probe, stream, rate, duration, find_bun
   duration("歌.flac")                              # 秒
@@ -61,6 +61,10 @@ def _find(name: str) -> str:
 FFMPEG = _find("ffmpeg")
 FFPROBE = _find("ffprobe")
 
+# 编 AAC 用这几个参数。关掉强度立体声（aac_is：高频只存一路，两个声道都用它）和噪声替代（aac_pns：高频的噪声不存，放的时候现造）：
+# 码率给到 320k 用不着它们省地方，开着的话响的歌编完真峰值会凭空涨 2–4 dB，关了只涨 0.7 dB 左右，和原声也更接近（两首歌实测信噪比高 8–11 dB）
+AAC = ["-c:a", "aac", "-aac_coder", "fast", "-aac_is", "0", "-aac_pns", "0"]
+
 
 def shared_dir() -> str | None:
     """ffmpeg 共享库版（带 avcodec-*.dll）的 bin 目录，torchcodec 要用：先看环境变量 FFMPEG_SHARED_DIR，再看 PATH 上和常见位置的 ffmpeg 旁边有没有 DLL。"""
@@ -69,11 +73,24 @@ def shared_dir() -> str | None:
     return next((str(d) for d in ([Path(given)] if given else [*near, *install_dirs()]) if any(d.glob("avcodec-*.dll"))), None)
 
 
+def bun_places():
+    """bun 可能在的位置，先后就是优先顺序：PATH → 官方安装目录 → npm 全局目录。
+    最后一处是给 Windows 的：在商店版的应用（比如桌面版的 Agent）里跑 npm i -g，东西其实写进了那个应用自己的 AppData
+    （%LOCALAPPDATA%/Packages/<应用>/LocalCache/Roaming/npm），只有它自己能在 %APPDATA%/npm 看到；从 py 启动的 Python 看不到，要按真实位置找。"""
+    env = os.environ.get
+    yield from (shutil.which("bun"), shutil.which("bun.cmd"))
+    for home in (env("BUN_INSTALL"), Path.home() / ".bun"):
+        yield from (Path(home) / "bin" / n for n in ("bun.exe", "bun")) if home else ()
+    for npm in (env("npm_config_prefix"), env("APPDATA") and Path(env("APPDATA")) / "npm"):
+        yield from (Path(npm) / n for n in ("bun.cmd", "bin/bun")) if npm else ()
+    if env("LOCALAPPDATA"):
+        yield from sorted(Path(env("LOCALAPPDATA")).glob("Packages/*/LocalCache/Roaming/npm/bun.cmd"))
+
+
 def find_bun() -> str:
-    """bun：PATH、~/.bun，或 npm 装的。都没有就返回 "bun"，启动时会抛 FileNotFoundError：
-    Windows 上用 py / python 入口（商店版、Python 安装管理器）启动的 Python 看不到 npm 目录，直接用 python.exe 的完整路径跑就看得到。"""
-    for c in (shutil.which("bun"), shutil.which("bun.cmd"), Path.home() / ".bun/bin/bun.exe", Path(os.environ.get("APPDATA", "")) / "npm/bun.cmd"):
-        if c and Path(c).exists():
+    """bun 的完整路径。都没有就返回 "bun"，启动时会抛 FileNotFoundError。"""
+    for c in filter(None, bun_places()):
+        if Path(c).is_file():
             exe = Path(c).parent / "node_modules/bun/bin/bun.exe"      # npm 的 .cmd 只是个壳，经过它时参数里的 & 会被当成两条命令
             return str(exe if exe.exists() else c)
     return "bun"
@@ -98,6 +115,11 @@ def ffmpeg(*args, timeout: float = 3600, stdin: bytes | None = None, cwd=None) -
 
 
 # ---------------------------------------------------------------- ffprobe
+def ffprobe(*args, timeout: float = 300) -> str:
+    """跑一次 ffprobe，返回打印的字。"""
+    return _run([FFPROBE, "-v", "error", *args], timeout).stdout.decode()
+
+
 ENTRIES = ("stream=index,codec_type,codec_name,width,height,pix_fmt,r_frame_rate,avg_frame_rate,start_time,duration,nb_frames,"
            "color_range,color_space,color_transfer,color_primaries:stream_side_data=rotation:stream_disposition=attached_pic:"
            "format=format_name,start_time,duration")   # 不带 tags：里面常有整首歌词
@@ -123,9 +145,15 @@ def stream(info: dict, kind: str) -> dict | None:
 
 def packet_times(path) -> list[float]:
     """画面每一帧的显示时刻（秒，从小到大）。只读包头不解码；容器没写时间戳（AVI）时是空的。"""
-    out = _run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path], 300).stdout.decode()
+    out = ffprobe("-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path)
     rows = [x.split(",") for x in out.split()]
     return sorted(float(t) for t, flag in (r[:2] for r in rows if len(r) > 1) if t != "N/A" and "D" not in flag)   # D：剪掉不显示的
+
+
+def key_times(path) -> list[float]:
+    """每个关键帧在第几秒（从小到大）。只读包头不解码。"""
+    out = ffprobe("-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", path)
+    return sorted(float(r[0]) for x in out.split() if len(r := x.split(",")) > 1 and "K" in r[1] and r[0] != "N/A")
 
 
 def rate(text: str | None) -> float:

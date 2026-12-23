@@ -5,7 +5,8 @@
 会依次做：转成 audio/song.wav（44.1 kHz）→ 内嵌歌词写进 data/lyrics.src.lrc（不打印）→ 分离人声和四轨 → 节拍和包络 data/audio.json →
 逐词对齐 data/lyrics.json（有歌词才跑；中文、日文、韩文走 align_words.py，英文走 ctc_align.py）→ 声音事件 data/events.json。已有结果的步骤跳过（--force 重跑）。
 某一步失败不影响后面的步骤，最后列出来。只想要某一步就直接跑那个脚本（都在 analysis/，文件开头有说明）。
-速度、段落不对：在 data/song_config.json 写 {"bpm_hint": 134, "section_bars": [["intro", null, 8], ["drop", 8, null]]}，再 --only analyze --force。
+速度、段落不对：在 data/song_config.json 写 {"bpm_hint": 134, "section_bars": [["intro", null, 8], ["drop", 8, null]]}，再 --only analyze,events --force。
+小节线错了几拍就写 "first_downbeat": 第一小节强拍的秒数；中途变速写 "tempo_map": [[秒, BPM], …]（规矩见 tempo_map.py）。
 """
 import argparse
 import json
@@ -131,8 +132,7 @@ def main():
     summary()
     if fails:
         print("没成功的步骤：" + "、".join(fails) + "（其他步骤的结果可以照常用）")
-    print("下一步先让人确认分析对不对：cd app && bun scripts/render.ts beatcheck 出分析确认片（拍子、小节、段落；要项目带 app），"
-          "有歌词时 python <引擎>/tools/lyric_check.py 出歌词确认片；都对上了再往下做")
+    print("先让人确认分析对不对，再往下做：python mv.py listen 开听歌确认页（段落是自动分的，名字是猜的，人在页面上改）")
 
 
 if __name__ == "__main__":

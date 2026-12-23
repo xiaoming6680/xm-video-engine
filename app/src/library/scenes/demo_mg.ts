@@ -1,4 +1,4 @@
-// MG 示例（?mg）：一段 17 秒的扁平图形小片「点 · 面 · 线」，把 kit/anim.ts 和 kit/morph.ts 的 MG 动作件串成一条连贯的动作：
+// MG 示例（?mg）：一段 17 秒的扁平图形小片「点 · 面 · 线」，把 engine/anim.ts 和 kit/morph.ts 的 MG 动作件串成一条连贯的动作：
 //   点  网格点按环数 + 角度错峰弹出（stagger + pop）；主角红点从天而降（解析拖影 smearDisc），起跳压扁、空中拉长、落地一记冲击（hops），
 //       每次落地网格按距离荡开
 //   面  大跳落地时红点胀成太阳（SlotMorph 经过圆，射线错峰被推出圆外），再沿弧线跳到左边变成定位针（换色从前缘扫进去），
@@ -17,7 +17,7 @@ import { clamp, lerp, prog, shutterT, TAU, type V2 } from '../../engine/util';
 import {
   E, bezier, kick, pop, hops, applySquash, stagger, kfz, lerpZoom, zoomPath, lead, holdClock, applyCamera, toScreen,
   type HopLeg, type View, type Key,
-} from '../kit/anim';
+} from '../../engine/anim';
 import {
   parts, SlotMorph, placeMatrix, mapPt, travel, drawParts, smearDisc, OneLine, flatten, circle, type Parts, type Place, type LinePiece,
 } from '../kit/morph';

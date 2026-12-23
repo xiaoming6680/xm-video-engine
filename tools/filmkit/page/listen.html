@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>听歌确认</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="listen.css">
+</head>
+<body class="listen">
+<main id="app">
+  <section id="stage" aria-label="识别结果">
+    <div id="top">
+      <div id="count8"><b id="barno"></b><span id="barall" class="dim num"></span><div id="dots"><i></i><i></i><i></i><i></i></div></div>
+      <div id="here"><p id="partname"></p><p id="partat" class="dim num"></p><p id="partnext" class="dim num"></p></div>
+      <div id="levels" aria-hidden="true"></div>
+    </div>
+    <canvas id="roll" aria-label="各类声音的滚动时间表"></canvas>
+    <div id="lyric" hidden><p id="now"></p><p id="after"></p></div>
+    <div id="hud" aria-hidden="true"></div>
+  </section>
+  <aside id="side" aria-label="核对与更正">
+    <header><div><h1 id="name"></h1><p class="dim small">请核对三项：节拍声是否落在鼓点上；小节数字是否随强拍变化；段落的起点与名称是否与听感一致。</p></div></header>
+    <section id="beat">
+      <div class="head"><h2>节拍</h2><span class="num"><b id="bpm"></b> <span class="dim">拍/分</span></span></div>
+      <dl id="facts" class="num"></dl>
+      <div class="row"><button id="half" class="fill">减半</button><button id="twice" class="fill">加倍</button><button id="tap" class="fill"></button></div>
+      <div class="row"><button id="early" class="fill">强拍提前一拍</button><button id="late" class="fill">强拍推后一拍</button></div>
+      <p class="dim small" id="taptip" hidden>请自强拍起，随音乐每拍按一次 T 键，不少于 8 次。继续敲击可提高精度。</p>
+    </section>
+    <section id="words" hidden><div class="head"><h2>歌词时间</h2><span class="dim num" id="lineno"></span></div><div class="row"><button id="wback" class="fill">本行提前</button><button id="wfwd" class="fill">本行推后</button></div></section>
+    <section id="parts"><div class="head"><h2>段落</h2><button id="split" class="plain">在播放位置分段</button></div><p class="dim small" id="auto" hidden>段落由程序自动划分，名称为推测。拖动下方色块的边界可调整起点。</p><div id="rows"></div></section>
+    <footer><button id="ok" class="big main"></button></footer>
+  </aside>
+  <section id="deck" aria-label="播放与全曲总览">
+    <div id="ctl"><span id="clock"></span><button id="play" class="ico big"></button><div class="tail"><div id="from" class="set" role="group" aria-label="播放内容"></div><button id="click" class="fill"></button><div class="set"><button id="vol" class="ico"></button></div></div></div>
+    <div id="track"><div id="secs"></div><canvas id="map" aria-label="全曲各轨响度"></canvas><div id="line"></div></div>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="listen.js"></script>
+</body>
+</html>

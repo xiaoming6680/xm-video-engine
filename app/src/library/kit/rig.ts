@@ -10,7 +10,7 @@
 //
 // 角度约定：0 = 竖直向下，正 = 朝前（脸朝 +x）。膝 / 肘是相对弯曲量（膝往后弯为正，肘往前弯为正）。
 import { lerp, TAU, type V2 } from '../../engine/util';
-import { kfLoop } from './anim';
+import { kfLoop } from '../../engine/anim';
 import { ribbon } from './morph';
 
 export interface Pose {

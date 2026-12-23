@@ -1,14 +1,17 @@
 // Entry: preview player (default) or export mode (?export=1, driven by scripts/render.ts; with &lazy=1 a scene loads when
-// a frame first needs it: stills, and the resident page of render.ts serve). Edits reach a running page through src/hot.ts.
+// a frame first needs it: everything but the films; with &watch=1 what gets drawn is noted for the checks, see
+// engine/framewatch.ts). Edits reach a running page (the preview, render.ts serve) through src/hot.ts.
 import { Engine, SONG_DIR, type AdaptiveSampling } from './engine/engine';
-import { glyphReport, installGlyphCheck } from './engine/glyphcheck';
-import { FramePipe } from './engine/framepipe';
+import { FrameStream } from './engine/framestream';
+import { frameFormat, frameQueue, type PixelQueue } from './engine/readback';
+import type { Sweep, SweepOptions } from './engine/sweep';
+import type { ToneLimits } from './engine/tone';
 import { PW, PH, SCALE } from './engine/gl';
 import { swapped } from './candidates';
 import { HotReload, keepPosition, takePosition } from './hot';
 import { makeTimeline } from './timeline';
 import { VIDEO_START, AUDIO, W, H } from './config';
-import { loadTracks } from './engine/tracks';
+import { allTracks, loadTracks } from './engine/tracks';
 import { loadGrade, strayGrades } from './engine/grade';
 
 const params = new URLSearchParams(location.search);
@@ -45,10 +48,11 @@ declare global {
 }
 
 let TIMELINE: typeof engine.timeline = [];
+let watch: typeof import('./engine/framewatch') | null = null;
 
 async function boot() {
-  // ?glyphcheck (render.ts glyphs): note every character drawn in a font that lacks it, from the scenes' init on
-  if (params.has('glyphcheck')) installGlyphCheck();
+  // 检查用的页面：从场景载入开始，画了什么字、缺哪个字、报了什么警告都记下来
+  if (params.has('watch')) { watch = await import('./engine/framewatch'); watch.installWatch(engine.renderer); }
   const onlySet = ONLY ? new Set(ONLY.split(',')) : null;
   // (a 0.5 s margin: a frame's sub-frames reach half a shutter around it)
   const inSpan = SPAN?.length === 2 ? (e: { start: number; end: number }) => e.end > SPAN[0]! - 0.5 && e.start < SPAN[1]! + 0.5 : null;
@@ -71,7 +75,11 @@ function setupExport() {
   canvas.style.height = `${H}px`;
   // (three.js lets the browser restore a lost context, so by the time render.ts asks it may be back: remember the loss)
   let lostAt: number | null = null;
-  const pipes: Record<string, Promise<FramePipe>> = {};
+  const pipes: Record<string, Promise<FrameStream>> = {};
+  let queue: PixelQueue | null = null, sweep: Sweep | null = null, seen: { r: ReturnType<typeof allTracks>[number]; songT: number; scene: string }[] = [];
+  const NOT_SEEN = '\0';
+  /** 最后渲的那一帧，排队读回来。 */
+  const read = () => { queue ??= frameQueue(engine.renderer, PW, PH); queue.start(engine['finalRT'].texture); return queue; };
   canvas.addEventListener('webglcontextlost', () => { lostAt ??= Number(window.__pdoom?.at); });
   window.__pdoom = {
     engine,
@@ -83,12 +91,13 @@ function setupExport() {
     /** 热更新处理到第几号、没换上去的改动（render.ts serve 出图前等它）。 */
     get synced() { return hot?.synced ?? -1; },
     get problems() { return Object.fromEntries(hot?.problems ?? []); },
-    /** Output size in px (W x H times scale); stream() sends frames of width*height*4 bytes. */
+    /** Output size in px (W x H times scale), and how stream() and send() lay a frame out (engine/readback.ts). */
     scale: SCALE,
     width: PW,
     height: PH,
-    // scenes only: effect clips (TimelineEntry.effects) are not cuts
-    get timeline() { return TIMELINE.filter((e) => e.load).map(({ id, start, end }) => ({ id, start, end })); },
+    format: frameFormat(PW),
+    // 只算有画面的条目：效果条（effects）和只画字的字层（words）的起点都不是切点，也不单独量明暗
+    get timeline() { return TIMELINE.filter((e) => e.load && !e.words).map(({ id, start, end }) => ({ id, start, end })); },
     /**
      * null while the WebGL context is fine; once the browser took it away (VRAM ran out, a driver reset), the song time
      * being rendered then (NaN if unknown), also when it has come back since. GPU calls on a lost context do nothing
@@ -96,23 +105,36 @@ function setupExport() {
      */
     contextLost() { return lostAt ?? (engine.renderer.getContext().isContextLost() ? window.__pdoom.at : null); },
     at: NaN,
-    /** Characters drawn so far that no listed font has (?glyphcheck; render.ts glyphs). */
-    glyphs() { return glyphReport(); },
-    /** Every scene's registered cues plus the timeline cuts (render.ts cues → tools/qa/cuecheck.py). */
-    cues() { return engine.cues(); },
+    /** Every scene's registered cues plus the timeline cuts (render.ts cues → tools/qa/cuecheck.py). Loads every scene first. */
+    async cues() { while (await engine.loadNext(0)) { /* 一个一个载，载完为止 */ } return engine.cues(); },
+    /** 从 from 到 to 每隔 step 秒渲一帧，到 `budget` 毫秒先回来，返回下一次从哪接着：长的一遍分几次，外面看得出还在跑。 */
+    async pass(from: number, to: number, step: number, budget = 1000) {
+      const t0 = performance.now();
+      let i = 0;
+      for (let t = from; t < to; t = from + ++i * step) {
+        if (performance.now() - t0 > budget) return t;
+        await this.still(t);
+      }
+      return to;
+    },
     /**
      * The scenes' draggable keyframe tracks (kfe) as graph images with beats and cuts, plus a report per track
-     * (render.ts curves). Renders from..to every `step` first, so every track used in that range has been seen.
+     * (render.ts curves): curvesStart(), render the range (pass()), then curves() draws the tracks used in it.
+     * （页面一直开着：以前看过的别的时间段、改了名的旧轨道也还登记着，所以先清掉它们的时刻，画完还没有时刻的就不是这一段的）
      */
-    async curves(from: number, to: number, step: number) {
-      for (let t = from; t < to; t += step) { const p = engine.prepare(t, 1 / 60); if (p) await p; engine.render(t, 1 / 60, false); }
-      const { curveSheets } = await import('./editor/curvesheet');
-      return curveSheets({ timeline: TIMELINE, beats: engine.audio.beats, downbeats: engine.audio.downbeats });
+    curvesStart() { seen = allTracks().map((r) => ({ r, songT: r.songT, scene: r.scene })); for (const { r } of seen) r.songT = NaN; },
+    async curves() {
+      const old = seen.filter(({ r }) => Number.isNaN(r.songT));
+      for (const o of old) { o.r.songT = o.songT; o.r.scene = NOT_SEEN; }
+      try {
+        const { curveSheets } = await import('./editor/curvesheet');
+        return (await curveSheets({ timeline: TIMELINE, beats: engine.audio.beats, downbeats: engine.audio.downbeats })).filter((s) => s.scene !== NOT_SEEN);
+      } finally { for (const o of old) o.r.scene = o.scene; }
     },
     /** Tracked elements' screen positions for a run of frames (render.ts track → tools/qa/trackcheck.py). */
-    track(from: number, to: number, fps: number) {
+    async track(from: number, to: number, fps: number) {
       const frames: { t: number; p: Record<string, unknown> }[] = [];
-      for (let i = 0; ; i++) { const t = from + i / fps; if (t >= to - 1e-9) break; frames.push({ t, p: engine.track(t) }); }
+      for (let i = 0; ; i++) { const t = from + i / fps; if (t >= to - 1e-9) break; await engine.ensure(t); frames.push({ t, p: engine.track(t) }); }
       return { fps, frames, beats: engine.audio.beats, downbeats: engine.audio.downbeats };
     },
     /**
@@ -133,17 +155,28 @@ function setupExport() {
       for (const t of times) { await this.still(t); frames.push(await engine.readPixelsAsync()); }
       return toneOf(frames, PW, PH);
     },
+    /** 快扫一段（engine/sweep.ts）：开始、扫几个时刻、说出哪里有问题。要带 ?watch。 */
+    async sweepStart(o: SweepOptions) {
+      const { Sweep: S } = await import('./engine/sweep');
+      sweep?.dispose();
+      sweep = new S(engine, (t) => this.still(t), o);
+    },
+    /** 量速度的时候别记检查信息，免得算进去。 */
+    pauseWatch(p: boolean) { watch?.pauseWatch(p); },
+    sweepRun(times: number[], budget?: number) { return sweep!.run(times, budget); },
+    sweepReport(lim?: Partial<ToneLimits>) { const r = sweep!.report(lim); sweep!.dispose(); sweep = null; return r; },
     /**
-     * Render [from, to) at fps and stream raw RGBA frames (bottom-up) over a WebSocket (engine/framepipe.ts).
-     * Returns when all frames were handed on, with a histogram of sub-frames per frame. The receiver acknowledges each
-     * frame it has handed on (a text message with its running count) and at most `inflight` frames are unacknowledged:
-     * backpressure from the encoder, so a slow encode (4K) cannot pile frames up in the receiver's memory.
+     * Render [from, to) at fps and stream the raw frames (`format`) over a WebSocket (engine/framestream.ts, `lanes`
+     * connections: frame n is on n % lanes). Returns when all frames were handed on, with a histogram of sub-frames per
+     * frame. Reading back overlaps with rendering the next frames (engine/readback.ts). The receiver answers each frame
+     * it has handed on with a message and at most `inflight` frames are unanswered: backpressure from the encoder, so a
+     * slow encode (4K) cannot pile frames up in the receiver's memory.
      */
-    async stream(opts: { from: number; to: number; fps: number; ws: string; samples?: number | AdaptiveSampling; shutter?: number; inflight?: number }) {
-      const pipe = await FramePipe.open(opts.ws);
+    async stream(opts: { from: number; to: number; fps: number; ws: string; lanes?: number; samples?: number | AdaptiveSampling; shutter?: number; inflight?: number }) {
+      const pipe = await FrameStream.open(opts.ws, opts.lanes);
       const dt = 1 / opts.fps;
       const n0 = Math.round(opts.from * opts.fps), n1 = Math.round(opts.to * opts.fps);
-      const buf = new Uint8Array(PW * PH * 4);
+      const ship = async (q: PixelQueue) => { const buf = pipe.buffer(q.bytes); await q.take(buf); await pipe.send(buf, opts.inflight ?? 4); };
       // warm-up: render one frame before the range so the first frame is sequential for stateful scenes
       const S = opts.samples ?? 1, SH = opts.shutter ?? 0.5;
       // (adaptive sampling only runs stateless scenes: one sample is enough for the warm-up)
@@ -153,6 +186,7 @@ function setupExport() {
         engine.render((n0 - 1) * dt, dt, false, S0, SH);
       }
       const used: Record<number, number> = {}; // sub-frames per frame -> frames
+      let last = performance.now();
       for (let n = n0; n < n1; n++) {
         window.__pdoom.at = n * dt;
         // what this frame needs (Scene.prepare: plates are loaded frame by frame), then start on the next frame's
@@ -161,16 +195,21 @@ function setupExport() {
         if (n + 1 < n1) void engine.prepare((n + 1) * dt, dt, S, SH);
         const k = engine.render(n * dt, dt, false, S, SH);
         used[k] = (used[k] ?? 0) + 1;
-        await engine.readPixelsAsync(buf);
-        await pipe.send(buf, opts.inflight ?? 4);
+        const q = read(), now = performance.now();
+        // 一帧要画很久的，少排一帧：排多了不会更快，桌面反而会卡
+        const ahead = now - last > 60 ? 1 : 2;
+        last = now;
+        while (q.pending > ahead) await ship(q);
       }
+      while (queue?.pending) await ship(queue);
       await pipe.close();
       return used;
     },
     /** Send the last rendered frame's pixels to a WebSocket; resolves once they have arrived (scripts/frames.ts). */
     async send(url: string) {
-      const pipe = await (pipes[url] ??= FramePipe.open(url));
-      await pipe.send(await engine.readPixelsAsync());
+      const pipe = await (pipes[url] ??= FrameStream.open(url)), q = read(), buf = pipe.buffer(q.bytes);
+      await q.take(buf);
+      await pipe.send(buf);
       await pipe.flush();
     },
   };

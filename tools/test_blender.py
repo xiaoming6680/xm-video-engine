@@ -6,6 +6,8 @@
 实渲用处理器、96×54、16 采样，一次几秒，不占显卡也不占渲染锁；没有 Blender 时这部分标成跳过。
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -56,6 +58,19 @@ class ReadShot(unittest.TestCase):
                 plan.read_shot("a", raw(**bad), args())
         with self.assertRaisesRegex(SystemExit, "build"):
             plan.read_shot("a", {"t0": 0, "t1": 1, "at": None}, args())
+
+
+class CommandLine(unittest.TestCase):
+    def test_the_shots_modules_own_switches_pass(self):
+        """--static-<名字> 是镜头表自己从 sys.argv 读的开关：提一句就放过，别的参数照常生效；写错的照样报错。"""
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            a = plan.parse("", ["--shots", "x", "--samples", "4", "--static-walker", "--static-dog", "--out", "o"])
+        self.assertEqual((a.shots, a.samples, a.out), ("x", 4, "o"))
+        self.assertIn("--static-walker --static-dog", out.getvalue())
+        for bad in (["--sample", "4"], ["--static-a", "--fromm", "3"], ["--static"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+                plan.parse("", bad)
+            self.assertIn("不认识的参数", err.getvalue())
 
 
 class Frames(unittest.TestCase):

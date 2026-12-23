@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { ctx, FakePath, inFont, install, uninstall } from './textdom';
 import { TextBlock, type GlyphState, type TextAnimator } from '../src/engine/textanim';
 import { burn, creep, cross, cut, drop, flick, idle, lens, life, pop, scatter, slam, step, stretch, sung, swap, type, untype, type EnterOpts, type MoveOpts } from '../src/engine/textmoves';
-import { GOTHIC, mix } from '../src/library/kit/glyphs';
+import { GOTHIC, mix } from '../src/engine/glyphs';
 
 beforeAll(install);
 afterAll(uninstall);
@@ -69,7 +69,7 @@ test('形变连续：位移和拉伸没有跳（slam 的落下是有意的一跳
       prev = now;
     }
   }
-});
+}, 60000);                                   // 每 1/2400 秒查一次，算得多；电脑同时在渲染时要十来秒
 
 test('换字低频：字母一步步往回数、中途不回头，差一位的那一步停得最久', () => {
   const b = new TextBlock('mesmerizing', { family: 'InterTight@420', size: 100 });

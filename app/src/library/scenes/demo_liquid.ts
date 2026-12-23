@@ -7,7 +7,7 @@ import { Scene, type Cue, type Frame } from '../../engine/scene';
 import { W } from '../../engine/gl';
 import { F, measure } from '../../engine/type';
 import { clamp, lerp, smoothstep, springStep, mulberry32, TAU } from '../../engine/util';
-import { kf, kfp } from '../kit/anim';
+import { kf, kfp } from '../../engine/anim';
 import {
   LiquidPass, buildWord, goo, ball, fallingDrop, splash, hop, strand, recoil, drip, fizz, fling, bottomAt, wordSD,
   letterToWorld, puddleStretch, type WordSDF, type LetterPose,

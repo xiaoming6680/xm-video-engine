@@ -347,7 +347,7 @@ export interface LensBox { x: number; y: number; w: number; h: number }
 
 /**
  * 镜片框：框外画 outside，框里画 inside（各画一遍，各自裁掉另一半）。两边画同一个 TextBlock，字就对得上；
- * 框里想换字体时用 { face: …, reflow: false } 换，字格不动。框线自己画（library/kit/marks.ts 的 frame）。
+ * 框里想换字体时用 { face: …, reflow: false } 换，字格不动。框线自己画（engine/marks.ts 的 frame）。
  */
 export function lens(c: CanvasRenderingContext2D, box: LensBox | Path2D, outside: () => void, inside: () => void) {
   const shape = new Path2D(), hole = new Path2D();

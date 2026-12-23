@@ -1,4 +1,4 @@
-// 量一帧画面的明暗：亮度分位、色度，和「黑位抬高」「高光不到顶」的判断（render.ts tone 用；网页里按需载入）。
+// 量一帧画面的明暗：亮度分位、色度，和「发灰」的判断（look、render.ts tone 用；网页里按需载入）。
 // 只看分位、不看平均：均值对上了，明暗可能已经压扁。两样不算在内：遮幅的黑边（上下或左右一样宽的纯黑）、细小的亮白（字）。
 
 export interface Tone {
@@ -10,8 +10,6 @@ export interface Tone {
   used: number;
 }
 export interface ToneLimits { black: number; white: number }
-/** 黑位高过 black、最亮处低于 white 就报。0.06 ≈ 8 位的 15，0.8 ≈ 204。 */
-export const TONE_LIMITS: ToneLimits = { black: 0.06, white: 0.8 };
 
 const SMALL = 320;
 /** 按面积缩到 SMALL 宽（RGB，0–1）。 */
@@ -69,10 +67,19 @@ export function toneOf(frames: readonly Uint8Array[], w: number, h: number): Ton
   return { p1: at(0.01), p5: at(0.05), p25: at(0.25), p50: at(0.5), p75: at(0.75), p95: at(0.95), p99: at(0.99), chroma: chroma / Y.length, used: Y.length / total };
 }
 
-/** 发灰的地方，说成人话；没有问题是空的。 */
-export function toneIssues(t: Tone, lim: ToneLimits = TONE_LIMITS): string[] {
-  const out: string[] = [];
-  if (t.p1 > lim.black) out.push(`黑位抬高：最暗的 1% 在 ${t.p1.toFixed(3)}，高过 ${lim.black}`);
-  if (t.p99 < lim.white) out.push(`高光不到顶：最亮的 1% 在 ${t.p99.toFixed(3)}，不到 ${lim.white}（字不算）`);
+/**
+ * 发灰的地方，说成人话；没有问题是空的。发灰是暗部浮起来、明暗挤在一起，再加上颜色淡。
+ * 不算发灰：夜景、剪影、字卡（本来就暗，亮部到不了顶）；放射光、过曝（底子跟着亮）；浅色底、大色块的平面图形。
+ * 给了 lim 就只照给的线卡（render.ts tone --black 0.06 --white 0.8）。
+ */
+export function toneIssues(t: Tone, lim: Partial<ToneLimits> = {}): string[] {
+  const out: string[] = [], n = (v: number) => v.toFixed(2);
+  if (lim.black !== undefined || lim.white !== undefined) {
+    if (t.p1 > (lim.black ?? 1)) out.push(`黑位抬高：最暗的 1% 在 ${n(t.p1)}，高过 ${lim.black}`);
+    if (t.p99 < (lim.white ?? 0)) out.push(`高光不到顶：最亮的 1% 在 ${n(t.p99)}，不到 ${lim.white}（字不算）`);
+  } else if (t.p50 < 0.6 && t.chroma < 0.3) {
+    if (t.p1 > (t.p99 > 0.95 ? 0.2 : 0.06)) out.push(`暗部浮起来：最暗的 1% 有 ${n(t.p1)}，压到 0.06 以下才沉得住`);
+    if (t.p99 - t.p1 < 0.45 && t.p50 > 0.15) out.push(`明暗挤在一起：最暗 ${n(t.p1)}、中间 ${n(t.p50)}、最亮 ${n(t.p99)}，反差拉开些（字不算）`);
+  }
   return out;
 }

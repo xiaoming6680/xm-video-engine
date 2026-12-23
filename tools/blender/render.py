@@ -246,7 +246,7 @@ def lock_for(shot, a, n):
     """渲整段时占渲染锁；静帧、用处理器渲的不用占（--lock 强制占），没有要渲的更不用。"""
     if a.nolock or not n or not (a.lock or (not a.still and bpy.context.scene.cycles.device == 'GPU')):
         return contextlib.nullcontext()
-    return gpu_lock.hold(f'Blender {shot["id"]} {n} 帧', gpu_lock.lock_path(lib.ROOT), None if a.lock_wait is None else a.lock_wait * 60)
+    return gpu_lock.hold(f'Blender {shot["id"]} {n} 帧', gpu_lock.lock_paths(lib.ROOT), None if a.lock_wait is None else a.lock_wait * 60)
 
 
 def render_all(S, shot, files, a):
@@ -284,7 +284,7 @@ def render_all(S, shot, files, a):
 
 
 def main():
-    a = plan.parser(__doc__).parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
+    a = plan.parse(__doc__, sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
     P = lib.Project(lib.set_root(a.root))
     shots = load_shots(a.shots).SHOTS
     if a.list:

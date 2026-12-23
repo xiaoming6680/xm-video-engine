@@ -7,7 +7,7 @@
 // 混排（style.fonts）：逐字挑字体，(第几个字, 字) => 字体。字号按 x 高自动对齐（textface.ts 的 matchSize），同一款字体连着的
 //   几个字保留字偶距。挑中的字体没有这个字，就退回整行的字体。
 //     fonts: (i) => (i === 2 ? 'PirataOne' : i % 3 ? 'InterTight@300' : 'InterTight@650')
-//   按代号写更快（library/kit/glyphs.ts）：fonts: mix('33wg24')
+//   按代号写更快（engine/glyphs.ts）：fonts: mix('33wg24')
 // 整行宽度（style.width）：行里有能伸缩的字（代码画的拉宽字）就伸它来补齐，没有（或者伸到头还不够）就整行一起缩放。只管每行，不折行。
 import { font } from './type';
 import { advance, CJK, faceHas, faceName, faceReady, matchSize, measureCtx, type Face } from './textface';
@@ -79,7 +79,9 @@ export function layoutText(text: string, style: TextStyle): TLayout { return lay
 
 /** layoutText，外加「字体都载入好了吗」：没载入时量的宽不准，不要留着用。 */
 export function layoutReady(text: string, style: TextStyle): [TLayout, boolean] {
-  const st: FullStyle = { tracking: 0, lineHeight: 1.2, align: 'left', valign: 'first', pivot: 0.36, vertical: false, ...style };
+  // （值是 undefined 的当没写，不能盖掉默认值，不然位置全算成 NaN、字叠成一团）
+  const given = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined)) as TextStyle;
+  const st: FullStyle = { tracking: 0, lineHeight: 1.2, align: 'left', valign: 'first', pivot: 0.36, vertical: false, ...given };
   const lines = text.split('\n').map((l) => [...GRAPHEMES.segment(l)]);
   const faces = pickFaces(lines, st);
   const key = JSON.stringify([text, st.family, st.size, st.tracking, st.lineHeight, st.align, st.valign, st.pivot, st.vertical, st.width ?? 0, faces ? faces.map(faceName) : 0]);

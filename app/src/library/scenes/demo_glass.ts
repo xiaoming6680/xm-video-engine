@@ -8,7 +8,7 @@ import { Scene, type Frame, type TrackPoint } from '../../engine/scene';
 import { Layer2D, makeRT, W, H, SCALE } from '../../engine/gl';
 import { F, font } from '../../engine/type';
 import { clamp, lerp, ease, TAU } from '../../engine/util';
-import { kf, kfv } from '../kit/anim';
+import { kf, kfv } from '../../engine/anim';
 import {
   Aurora, FrostCard, GlassLens, GlassText, glassCam, orbit, plane, projectLocal,
   type CardLook, type GlassCam, type GlassCard, type LensLook, type LensShape, type Vec3,

@@ -26,7 +26,7 @@ def scripts() -> list[Path]:
         for p in sorted((ROOT / d).rglob("*.py")):
             if p.name.startswith(("test_", "_")) or any(s in p.relative_to(ROOT).parts for s in SKIP):
                 continue
-            if "__main__" in p.read_text(encoding="utf-8"):
+            if "\nif __name__ == " in p.read_text(encoding="utf-8"):
                 out.append(p)
     return out
 

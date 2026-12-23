@@ -1,18 +1,18 @@
 """交付自检（可选）：想在交片之前过一遍时用，把技术问题和看片材料写成一份报告。
-不规定画面怎么做，也不规定流程：只有技术项（色彩、真峰值、音画偏移、闪光）和场景自己登记的卡点算问题；
+不规定画面怎么做，也不规定流程：只有技术项（色彩、真峰值、音画偏移、闪光）和卡点（切点、登记过的动作离拍子太远）算问题；
 其余各项（看片材料、曲线、候选、动作表、评审……）只做参考，没用就写「没用」，不算问题。
 
   python <引擎>/tools/qa/selfcheck.py [视频]          # 项目根目录运行；默认取 film/film.json 最新收的那一版的原文件
   python <引擎>/tools/qa/selfcheck.py 视频 --quick    # 不替你跑要开浏览器的两项（曲线图、卡点导出），几十秒就完
 
 报告写到 out/qa/自检.md，终端里打印摘要。逐项：
-  1 技术        check_video.py：色彩标签、真峰值、音画偏移、空帧、闪光
+  1 技术        check_video.py：色彩标签、真峰值、音画偏移、空帧、闪光；孤立跳帧和纯色帧只作提示
   2 看片材料    review.py 的联系表、运动量曲线；动作最大的三处各一张洋葱皮（review.py onion）
   3 看片笔记    out/qa/看片笔记.md：要比成片新，并且提到上面每一张图的文件名（写看到了什么、要不要改）。
                 图是给 Agent 自己看的：想写就 Read 打开逐张写一两句（参考项）
   4 运动量跟歌  各段的画面运动量和歌的响度（RMS）是不是同起同落（等级相关）；最响的段是不是也动得最多
   5 动作曲线    render.ts curves（已导出且比成片新就直接用，否则试着自己跑；跑不了会给出命令）：kfe 轨道有几条、哪些「可能发飘」；一条都没有 = 主要动作没法检查（不用 kfe 也行，会标出来）
-  6 卡点        render.ts cues + cuecheck.py：场景登记的关键动作离拍子差多少
+  6 卡点        render.ts cues + cuecheck.py：切点、场景登记的关键动作离拍子差多少（没登记动作就只量切点）
   7 候选        film/film.json：每段有几个版本可挑；只有一版的段列出来
   8 确认      没标的段、等确认的「我打算」
   9 动作表      docs/TREATMENT.md「动作表」：有没有填、行数够不够分段数
@@ -49,8 +49,8 @@ def run(cmd: list[str], cwd: Path = ROOT, timeout: int = 1800) -> tuple[int, str
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
         return 124, "超时"
-    except FileNotFoundError as e:
-        return 127, str(e)
+    except FileNotFoundError:
+        return 127, f"找不到程序 {cmd[0]}"
 
 
 def config_start() -> float:
@@ -72,14 +72,16 @@ class Report:
 
     def add(self, item: str, state: str, note: str):
         self.rows.append((item, state, note))
-        print(f"[{state}] {item}：{note.splitlines()[0] if note else ''}")
+        if item in HARD:                              # 参考项最后一起说，不和真问题混在一起
+            print(f"[{state}] {item}：{note.splitlines()[0] if note else ''}")
 
 
 # ---------------------------------------------------------------- 各项
 def tech(rep: Report, video: Path, start: float):
     code, out = run([PY, str(HERE / "check_video.py"), str(video), "--start", str(start)])
     bad = [l.strip() for l in out.splitlines() if l.strip().startswith("[!!]")]
-    rep.add("技术", "OK" if code == 0 and not bad else "!!", "全部通过" if code == 0 and not bad else "\n".join(bad) or out[-400:])
+    hints = [l.strip() for l in out.splitlines() if l.strip().startswith("[??]")]      # 孤立跳帧、纯色帧：有就看一眼，不算问题
+    rep.add("技术", "OK" if code == 0 and not bad else "!!", "\n".join((["全部通过"] if code == 0 and not bad else bad or [out[-400:]]) + hints))
 
 
 def motion_curve(video: Path) -> tuple[np.ndarray, float]:
@@ -150,7 +152,7 @@ def follow_song(rep: Report, sm: np.ndarray, fps: float, start: float):
 
 def export(name: str, args: list[str], out: Path, video: Path, quick: bool) -> str | None:
     """render.ts 的导出（curves / cues）：Agent 已经导出、比成片新就直接用；否则试着自己跑。
-    返回 None = 拿到了；否则是「没做」的说明（有的 Python 看不到 npm 装的 bun，跑不了时让 Agent 自己跑）。"""
+    返回 None = 拿到了；否则是「没做」的说明（没装 bun、场景出错时跑不成，把命令给出来）。"""
     if out.exists() and out.stat().st_mtime >= video.stat().st_mtime:
         return None
     cmd = f"cd app && bun scripts/render.ts {name} " + " ".join(args)
@@ -192,11 +194,13 @@ def cues(rep: Report, quick: bool, video: Path):
     if why:
         rep.add("卡点", "没做", why)
         return
-    n_scene = sum(1 for c in json.loads(cj.read_text(encoding="utf-8")).get("cues", []) if not str(c.get("name", "")).startswith("cut → "))
+    names = [str(c.get("name", "")) for c in json.loads(cj.read_text(encoding="utf-8")).get("cues", [])]
+    n_cut = sum(n.startswith("cut → ") for n in names)
+    n_scene = len(names) - n_cut
     code, out = run([PY, str(HERE / "cuecheck.py")])
     bad = [l for l in out.splitlines() if "!!" in l]
-    note = f"场景登记了 {n_scene} 个关键动作" + ("" if n_scene else "（只有剪辑点：关键动作没登记 cues()，卡没卡上量不了）")
-    rep.add("卡点", "OK" if code == 0 and n_scene else "!!", note + (f"；{len(bad)} 个偏差超过一帧" if bad else ""))
+    note = f"{n_cut} 个切点、{n_scene} 个登记的关键动作" + (f"，{len(bad)} 个离拍子超过一帧" if bad else "，都在拍上" if names else "，没有可量的")
+    rep.add("卡点", "!!" if bad or code else "OK", note + ("" if n_scene else "。想连某个动作一起量，在镜头或场景里写 cues"))
 
 
 def candidates(rep: Report, st: dict | None):
@@ -313,7 +317,7 @@ def main():
     review_done(rep, video)
     notes(rep, video)
 
-    # 只有技术项和登记的卡点算问题；其余是参考，「没做」写成「没用」
+    # 只有技术项和卡点算问题；其余是参考，「没做」写成「没用」
     rep.rows = [(i, "没用" if s == "没做" and i not in HARD else s, n) for i, s, n in rep.rows]
     bad = [r for r in rep.rows if r[0] in HARD and r[1] == "!!"]
     ref = [r for r in rep.rows if r[0] not in HARD and r[1] in ("!!", "没用", "待看")]
@@ -330,7 +334,9 @@ def main():
             L += ["", f"### {i}", "", "```", n, "```"]
     out = OUT / "自检.md"
     out.write_text("\n".join(L) + "\n", encoding="utf-8")
-    print(f"\n技术、卡点有问题 {len(bad)} 项；参考 {len(ref)} 项。报告：{out.relative_to(ROOT).as_posix()}")
+    print("\n" + (f"有问题 {len(bad)} 项：{'、'.join(i for i, *_ in bad)}" if bad else "没有要修的问题") + f"。报告：{out.relative_to(ROOT).as_posix()}")
+    if ref:
+        print("可以参考、不用管也行：\n" + "\n".join(f"  {i}：{n.splitlines()[0]}" for i, _, n in ref))
     sys.exit(1 if bad else 0)
 
 

@@ -1,7 +1,7 @@
 // 伴随字的小件：到点之前什么都不画，进场动作的先后对，同一刻画两次一样。bun test tests/marks.test.ts
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { ctx, install, uninstall, type Call } from './textdom';
-import * as K from '../src/library/kit/marks';
+import * as K from '../src/engine/marks';
 
 beforeAll(install);
 afterAll(uninstall);

@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 import {
   kf, kfv, kfc, kfLoop, bezier, E, spring, springRest, springVel, kick, pop, hops, stagger, lerpZoom, kfz, zoomPath, monotone, lead, holdClock,
-} from '../src/library/kit/anim';
+} from '../src/engine/anim';
 import {
   flatten, resample, Morph, PathWalk, circle, rect, area, ribbon, smoothPath, bounds, parts, SlotMorph, SLOTS, placeMatrix, mapPt, travel, OneLine,
   centroid,

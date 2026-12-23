@@ -133,6 +133,22 @@
 //     lensFlare        position（光源，必填）、brightness 1、color '#ffd8a8'、size 1（相对内容对角线）、center（光轴中心，鬼影沿光源→中心排）、
 //                      streak 0.5（横向变形光条）、rays 6（星芒条数，0 = 不要）、ghosts 1（鬼影和光环的强度）
 //     lightLeak        colors（同 stops，默认橙粉黄）、amount 1、evolution 0（一直加 = 光斑流动）、seed 0、angle −30（光从哪边漏进来）、size 1
+//   空气（镜头和画面之间那层东西；一般放在 post.picture、调整层、时间线效果条上。t 是秒，传 f.t 就行；大小按画面宽度走）
+//     dust             t、amount 1、color '#fff0e6'、size 1、drift [6, -12]（px/秒，往哪飘）、lit 0（1 = 只有被照到的地方看得见）：三层浮尘
+//                      加几颗虚焦的
+//     flyDust          travel（镜头往前走到第几米，一直加）、speed 6（米/秒，决定拖多长）、amount 1、center（消失点）、focal 1200（px）、
+//                      room [4.2, 2.7]（空间多宽多高，米）、color：往前冲时迎面飞来的尘
+//     mist             t、amount 0.1、color '#fff'、from 90（从哪边漫过来：0 右、90 下、180 左、−90 上）、reach 0.6（漫进来多深，0–1）、
+//                      cover 0（挡住后面多少）、size 1、drift [0.05, −0.03]：雾、烟、一侧的灯晕
+//     gobo             t、amount 0.6、angle 35、size 1、dark '#80799a'、bright '#fff'：树影、窗影慢慢扫过
+//     shade            angle 90（往哪边暗下去）、at 0（分界线离中心多远，±0.5 是上下边）、soft 0.25、amount 0.7、color '#000'：半边压暗
+//     vignette         amount 0.4、center（最亮的地方）、bottom 0（底下两角再沉多少）：暗角
+//     spectrum         spots：[{ at, angle 0, length 90, width, amount 1 }] 最多 8 个、amount 1：棱镜、碎玻璃甩出来的七彩光斑
+//     lightBar         at（必填）、length 700、width 28、angle 5、amount 1、color：甩镜时跟着走的一道白热光条
+//     rush             amount（0–0.95，往外拖多长）、center（消失点）、spin 0（度，边冲边转）、split 0.14（红蓝拖得差多少）：往前冲的拖影，
+//                      亮处拖得长、边上出彩（radialBlur 是均匀糊开，没有这股劲）
+//     splatter         seed 0（换一张）、density 0.5、kind 'dots' | 'dry'（干笔触，多靠两边）、color '#fff'、amount 1：溅上来的点子，每两三帧换一张
+//     crack            center（撞击点）、amount 1（0–1 裂开的过程）、seed 0：玻璃裂纹，碎片错开一点、裂口发亮（整块碎掉飞散用 shatter）
 //   自己写
 //     custom           frag：定义 vec4 effect(vec2 uv, vec2 p)（uv 0–1，p 逻辑 px、y 向下），用 samp(uv) 取原图（预乘线性）；
 //                      uniforms：{ 名字: 数 | [2–4 个数] | 纹理 }，自动声明
@@ -161,6 +177,9 @@ export type Stops = readonly (Col | readonly [number, Col])[];
 export type Curve = readonly (readonly [number, number])[];
 /** Which part of a map pixel drives the effect. */
 export type Chan = 'r' | 'g' | 'b' | 'a' | 'luma';
+
+/** spectrum 的一道光斑。 */
+export interface Spot { at: V2; angle?: number; length?: number; width?: number; amount?: number }
 
 export type Effect =
   | { type: 'blur'; radius: number; axis?: 'both' | 'x' | 'y' }
@@ -200,6 +219,18 @@ export type Effect =
   | { type: 'ripple'; amplitude?: number; wavelength?: number; phase?: number; center?: V2; radius?: number }
   | { type: 'polar'; kind?: 'toPolar' | 'toRect'; amount?: number }
   | { type: 'bend'; amount: number; angle?: number }
+  // air
+  | { type: 'dust'; t: number; amount?: number; color?: Col; size?: number; drift?: V2; lit?: number }
+  | { type: 'flyDust'; travel: number; speed?: number; amount?: number; center?: V2; focal?: number; room?: V2; color?: Col }
+  | { type: 'mist'; t: number; amount?: number; color?: Col; from?: number; reach?: number; cover?: number; size?: number; drift?: V2 }
+  | { type: 'gobo'; t: number; amount?: number; angle?: number; size?: number; dark?: Col; bright?: Col }
+  | { type: 'shade'; angle?: number; at?: number; soft?: number; amount?: number; color?: Col }
+  | { type: 'vignette'; amount?: number; center?: V2; bottom?: number }
+  | { type: 'spectrum'; spots: readonly Spot[]; amount?: number }
+  | { type: 'lightBar'; at: V2; length?: number; width?: number; angle?: number; amount?: number; color?: Col }
+  | { type: 'rush'; amount: number; center?: V2; spin?: number; split?: number }
+  | { type: 'splatter'; seed?: number; density?: number; kind?: 'dots' | 'dry'; color?: Col; amount?: number }
+  | { type: 'crack'; center?: V2; amount?: number; seed?: number }
   | { type: 'lensDistort'; amount: number; center?: V2 }
   | { type: 'meshWarp'; grid: readonly (readonly V2[])[] }
   | { type: 'displacementMap'; map: THREE.Texture; x?: Chan; y?: Chan; amount?: number | V2 }
@@ -279,9 +310,11 @@ export function effectPad(e: Effect, size?: readonly [number, number]): number {
 const POINTS: Partial<Record<Effect['type'], readonly string[]>> = {
   radialBlur: ['center'], transform: ['anchor'], bulge: ['center'], spherize: ['center'], twirl: ['center'], ripple: ['center'],
   lensDistort: ['center'], radialSplit: ['center'], radialWipe: ['center'], irisWipe: ['center'], lightRays: ['center'], lensFlare: ['position', 'center'], pageTurn: ['fold'], shatter: ['center'],
+  flyDust: ['center'], vignette: ['center'], lightBar: ['at'], rush: ['center'], crack: ['center'],
 };
 /** The effect with its points moved by (dx, dy): what a layer does when it pads its content into a bigger buffer. */
 export function shiftEffect(e: Effect, dx: number, dy: number): Effect {
+  if (e.type === 'spectrum') return { ...e, spots: e.spots.map((s) => ({ ...s, at: [s.at[0] + dx, s.at[1] + dy] as V2 })) };
   if (e.type === 'puppet') return { ...e, pins: e.pins.map((p) => ({ at: [p.at[0] + dx, p.at[1] + dy] as V2, to: [p.to[0] + dx, p.to[1] + dy] as V2 })) };
   const ks = POINTS[e.type];
   if (!ks) return e;

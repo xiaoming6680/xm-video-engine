@@ -5,6 +5,7 @@ import { Puppet } from '../puppet';
 import { Shatter } from '../shatter';
 import type { Edge, Effect, EffectList, V2 } from '../effects';
 import { EDGES, HEAD, flat, setUniforms, uniformsOf, type Handlers, type RunCtx, type Value } from './core';
+import { air } from './air';
 import { blur } from './blur';
 import { color } from './color';
 import { distort } from './distort';
@@ -15,9 +16,9 @@ import { wipe } from './wipe';
 
 const FRAGS: Record<string, string> = {
   copy: `void main() { fragColor = samp(vUv); }`,
-  ...blur.glsl, ...color.glsl, ...stylize.glsl, ...distort.glsl, ...wipe.glsl, ...style.glsl, ...light.glsl,
+  ...blur.glsl, ...color.glsl, ...stylize.glsl, ...distort.glsl, ...wipe.glsl, ...style.glsl, ...light.glsl, ...air.glsl,
 };
-const RUN: Handlers = { ...blur.run, ...color.run, ...stylize.run, ...distort.run, ...wipe.run, ...style.run, ...light.run };
+const RUN: Handlers = { ...blur.run, ...color.run, ...stylize.run, ...distort.run, ...wipe.run, ...style.run, ...light.run, ...air.run };
 
 /** Runs effect stacks; owns a pool of scratch render targets by size. One per scene (or share the layers' one). */
 export class Fx {

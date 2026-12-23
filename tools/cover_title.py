@@ -19,7 +19,7 @@ from scipy import ndimage
 ROOT = Path(__file__).resolve().parent.parent
 FONTS = ROOT / "app/public/fonts"
 SERIF = FONTS / "NotoSerifSC-600.ttf"
-CAPS = FONTS / "Archivo-w1125-500.ttf"
+CAPS = FONTS / "Archivo-w1000-500.ttf"
 SANS = FONTS / "NotoSansSC-500.ttf"  # 标签里有中文时用
 # 封面调色板（按片子自己的配色换）：粉白、丁香
 WHITE = (246, 240, 250)

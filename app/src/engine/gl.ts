@@ -60,8 +60,7 @@ function jitterRenders(r: THREE.WebGLRenderer) {
 }
 
 /**
- * The engine's renderer on `canvas` (PW x PH). Alpha and a half-float drawing buffer: the canvas doubles as the float
- * surface library/kit/sfx.ts copies engine textures into WebGPU through (drawingBufferStorage needs alpha); the engine's final
+ * The engine's renderer on `canvas` (PW x PH). Alpha and a half-float drawing buffer; the engine's final
  * blit writes alpha 1, so it shows and reads back exactly as an opaque canvas. Renders through 3D cameras are jittered
  * per sub-frame (jitterRenders).
  */

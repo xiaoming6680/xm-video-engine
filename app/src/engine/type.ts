@@ -6,9 +6,9 @@ import { EXTRA_FONTS } from '../config';
 
 /**
  * Font keys. Archivo comes in static width instances (w = wdth*10) x weights so we can
- * animate width in discrete steps: 620, 750, 875, 1000, 1125, 1250 and weights 300/500/700/900.
+ * animate width in discrete steps: 620, 750, 875, 1000 and weights 300/500/700/900.
  */
-export const ARCHIVO_WIDTHS = [620, 750, 875, 1000, 1125, 1250] as const;
+export const ARCHIVO_WIDTHS = [620, 750, 875, 1000] as const;
 export const ARCHIVO_WEIGHTS = [300, 500, 700, 900] as const;
 
 /**
@@ -48,7 +48,7 @@ export const F = {
   sans(weight = 500): string {
     return `Archivo-1000-${nearest(ARCHIVO_WEIGHTS as unknown as number[], weight)}`;
   },
-  /** Archivo at nearest available width/weight. width in [62..125] (percent), weight 300..900 */
+  /** Archivo at nearest available width/weight. width in [62..100] (percent), weight 300..900 */
   archivo(width = 100, weight = 700): string {
     const w = nearest(ARCHIVO_WIDTHS as unknown as number[], width * 10);
     const wt = nearest(ARCHIVO_WEIGHTS as unknown as number[], weight);
@@ -148,7 +148,7 @@ export function hasGlyph(face: string, ch: string): boolean | null {
 /** 用这个字体写 ch 时，画出来的是引擎的字形吗：字体自己有，或它的中文替身有。不是引擎登记的字体查不了，算有。 */
 export const canDraw = (face: string, ch: string): boolean => hasGlyph(face, ch) !== false || hasGlyph(cjkFor(face), ch) === true;
 
-/** Set by the glyph check (glyphcheck.ts): called for every outline glyph the family and its stand-in both lack. */
+/** Set by the glyph check (framewatch.ts): called for every outline glyph the family and its stand-in both lack. */
 export const outlineMiss: { hook: ((ch: string, family: string) => void) | null } = { hook: null };
 
 /** opentype.js Font for outline work (lazy-parsed). Takes 'Family@weight' too: the font is the same, the weight is picked per glyph (glyphCommands). */

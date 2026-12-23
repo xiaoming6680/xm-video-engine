@@ -13,6 +13,7 @@ import { kfe, trackScope } from './tracks';
 import { Fx, type Edge, type EffectList } from './effects';
 import { gradeOf } from './grade';
 import { Comp, type Layer } from './layers';
+import { Develop } from './develop';
 import type { Key } from './anim';
 
 /**
@@ -55,6 +56,11 @@ export interface TimelineEntry {
    * readers; plain numbers work too. Whatever the layers leave uncovered is black.
    */
   transition?: (t: number, x: TransitionFrames) => readonly Layer[];
+  /**
+   * 字层条目：这个场景画的是字（歌词、标题、界面字），单独叠成一路，不参加镜头之间的转场，和画面在成像时才合到一起（develop.ts）。
+   * 画面糊、灰、散掉的时候字不受影响。窗口可以和镜头错开：字比画面早到两帧、晚走一帧，或者一个条目管整首歌的歌词。
+   */
+  words?: boolean;
   start: number;
   end: number;
   /**
@@ -75,8 +81,11 @@ export interface TimelineEntry {
   remap?: Key<number>[];
 }
 
-/** TimelineEntry.rgbTime：前后错开几秒；先压掉多少颜色（0–1，默认 0.9；0 = 三个通道原样错开）。 */
-export interface RgbTime { lag: number; gray?: number }
+/**
+ * TimelineEntry.rgbTime：前后错开几秒；先压掉多少颜色（0–1，默认 0.9；0 = 三个通道原样错开）；amount 错几成（0–1，默认 1，
+ * 小于 1 时和没错开的画面混在一起，切点前后一边是黑场时不会整屏变成纯黄、纯蓝）。
+ */
+export interface RgbTime { lag: number; gray?: number; amount?: number }
 
 /** What a TimelineEntry.transition gets each frame. */
 export interface TransitionFrames { from: THREE.Texture; to: THREE.Texture; lt: number; dur: number; p: number }
@@ -160,6 +169,10 @@ export class Engine {
   private sumRT = makeRT(W, H, { depthBuffer: false, type: THREE.FloatType });
   private newRT = makeRT(W, H, { depthBuffer: false, type: THREE.FloatType });
   private avgRT = makeRT(W, H, { depthBuffer: false });
+  // 字层（TimelineEntry.words）：每个条目一张、叠在一起的一张、子帧之和两张、平均一张；用到才建
+  private wordRT: THREE.WebGLRenderTarget[] = [];
+  private wordAcc: { mix: THREE.WebGLRenderTarget; sum: THREE.WebGLRenderTarget; next: THREE.WebGLRenderTarget; avg: THREE.WebGLRenderTarget; add: FSPass } | null = null;
+  private develop: Develop | null = null;
   private errRT: THREE.WebGLRenderTarget;
   private maxRT: THREE.WebGLRenderTarget;
   private errPass: FSPass;
@@ -175,6 +188,7 @@ export class Engine {
   private blit: FSPass;
   private xfade: FSPass;
   private accum: FSPass;
+  private average: FSPass;
   private lastT = -1;
   lastPost: PostParams = { ...DEFAULT_POST };
   /** 上一次 render() 里出错的地方（场景载不起来、渲染时报错……），一张图对应一份；空的 = 这一帧没问题。 */
@@ -207,6 +221,8 @@ export class Engine {
         bool ok = abs(c.r) <= 6e4 && abs(c.g) <= 6e4 && abs(c.b) <= 6e4 && abs(c.a) <= 6e4;
         fragColor = ok ? c : vec4(0.0);
       }`, { src: { value: null } }, { blending: THREE.CustomBlending, transparent: true });
+    // 和只渲一次的画面一样是不透明的：后面的效果（漏光、投影……）要看透明度，是 0 就当底下什么都没有
+    this.average = new FSPass(`uniform sampler2D src; uniform float k; void main(){ fragColor = vec4(texture(src, vUv).rgb * k, 1.0); }`, { src: { value: null }, k: { value: 1 } });
     this.persistPass = new FSPass(`uniform sampler2D a; uniform sampler2D b; uniform vec3 w;
       void main(){ fragColor = vec4(max(texture(a, vUv).rgb, texture(b, vUv).rgb * w), 1.0); }`, { a: { value: null }, b: { value: null }, w: { value: new THREE.Vector3() } });
     const am = this.accum.mat;
@@ -264,7 +280,7 @@ export class Engine {
     // ?post=riso:1,risoInks:1 — post parameters over every scene's own (trying a look on any scene)
     for (const kv of (q?.get('post') ?? '').split(',').filter(Boolean)) {
       const [k, v] = kv.split(':');
-      if (k && v !== undefined && k in DEFAULT_POST) (this.urlPost as any)[k] = +v;
+      if (k && v !== undefined && typeof DEFAULT_POST[k as keyof PostParams] === 'number') (this.urlPost as any)[k] = +v;
     }
     this.ctx = { renderer: this.renderer, audio: this.audio, lyrics: this.lyrics, comp: this.comp, W, H, id: '', params: {}, start: 0, end: 0, takeGrade: () => { throw new Error('takeGrade 只能在场景里用'); } };
     this.post = new Post();
@@ -381,7 +397,7 @@ export class Engine {
   cues(): (Cue & { scene: string })[] {
     const out: (Cue & { scene: string })[] = [];
     for (const e of this.timeline) {
-      if (e.start > 0.001 && e.load) out.push({ t: e.start, name: `cut → ${e.id}`, on: 'beat', scene: e.id });
+      if (e.start > 0.001 && e.load && !e.words) out.push({ t: e.start, name: `cut → ${e.id}`, on: 'beat', scene: e.id });
       const s = this.loaded.get(e.id)?.scene;
       if (s) for (const c of s.cues()) out.push({ ...c, scene: e.id });
     }
@@ -470,11 +486,12 @@ export class Engine {
     const seeked = this.lastT < 0 || t < this.lastT - 1e-6 || t - this.lastT > Math.max(0.25, dt * 4);
     this.lastT = t;
     let outTex: THREE.Texture;
+    let words: THREE.Texture | null = null;
     let post: PostParams = { ...DEFAULT_POST };
     let n = 1;
     if (samples === 1) {
       SS_TAP.value = -1;
-      ({ outTex, post } = this.composite(t, dt, seeked));
+      ({ outTex, words, post } = this.composite(t, dt, seeked));
     } else {
       const adaptive = typeof samples !== 'number';
       let maxAdaptive = adaptive ? samples.max : 0;
@@ -493,7 +510,7 @@ export class Engine {
       // 1/8 of it after t: where the video was tuned (4 sub-frames, the third) and a point every adaptive set
       // includes. (A flash that starts between t and there shows at its peak on this frame, not one frame on.)
       const POST_U = 0.125;
-      let nearest = Infinity;
+      let nearest = Infinity, wordsOn = false;
       // sub-frame k at shutter offset u (-0.5..0.5), summed into `into`; `step` = the sub-frame spacing
       const sub = (k: number, u: number, into: THREE.WebGLRenderTarget, step: number) => {
         SS_TAP.value = cycle ? (k + (k >> 2)) % 4 : -1;
@@ -504,6 +521,12 @@ export class Engine {
         const res = this.composite(SUBFRAME.t, step, seeked && k === 0);
         this.accum.u.src!.value = res.outTex;
         this.accum.render(r, into);
+        if (res.words) {
+          const w = this.wordTargets();
+          if (!wordsOn) { clearRT(r, w.sum, [0, 0, 0], 0); wordsOn = true; }
+          w.add.u.src!.value = res.words;
+          w.add.render(r, into === this.sumRT ? w.sum : w.next);
+        }
         const d = Math.abs(u - POST_U);
         if (d < nearest - 1e-9 || (d < nearest + 1e-9 && u > POST_U)) { nearest = d; post = res.post; }
       };
@@ -522,8 +545,10 @@ export class Engine {
           for (let k = 0; k < n; k++) sub(k, u[k]!, this.sumRT, dt / n);
           for (let l = lo; l < hi; l++) {
             clearRT(r, this.newRT, [0, 0, 0], 0);
+            if (wordsOn) clearRT(r, this.wordTargets().next, [0, 0, 0], 0);
             for (let k = n; k < 3 * n; k++) sub(k, u[k]!, this.newRT, dt / (3 * n));
-            const err = this.sampleError(n) / 2;
+            let err = this.sampleError(n, this.sumRT, this.newRT) / 2;
+            if (wordsOn) { const w = this.wordTargets(); err = Math.max(err, this.sampleError(n, w.sum, w.next) / 2); w.add.u.src!.value = w.next.texture; w.add.render(r, w.sum); }
             this.lastErrors.push(err);
             this.comp.draw(r, this.newRT.texture, this.sumRT, { mode: 'add', opacity: 1, premult: false });
             n *= 3;
@@ -536,11 +561,14 @@ export class Engine {
         SUBFRAME.k = SUBFRAME.s = -1;
         SUBFRAME.frame = SUBFRAME.t = NaN;
       }
-      this.comp.draw(r, this.sumRT.texture, this.avgRT, { mode: 'replace', opacity: 1 / n, premult: false });
+      this.average.u.src!.value = this.sumRT.texture; this.average.u.k!.value = 1 / n;
+      this.average.render(r, this.avgRT);
       outTex = this.avgRT.texture;
+      if (wordsOn) { const w = this.wordTargets(); this.comp.draw(r, w.sum.texture, w.avg, { mode: 'replace', opacity: 1 / n, premult: false }); words = w.avg.texture; }
     }
     this.lastSamples = n;
     if ((post.phosphor ?? 0) > 0) outTex = this.phosphor(t, outTex, post.phosphor);
+    outTex = this.finish(outTex, words, post);
     const hudTex = this.hud.draw(t, { opacity: this.hudOff ? 0 : post.hud, watermark: post.watermark, paper: post.paper, slate: this.slate ? this.slateAt(t) : null });
     this.post.render(r, outTex, hudTex, this.finalRT, post, t);
     this.lastPost = post;
@@ -579,14 +607,14 @@ export class Engine {
   }
 
   /**
-   * How far the displayed frame (8-bit levels, worst block) moves when the 2n sub-frames summed in newRT
-   * are merged with the n summed in sumRT. Stepped copies of a fast edge differ between the two
+   * How far the displayed frame (8-bit levels, worst block) moves when the 2n sub-frames summed in `next`
+   * are merged with the n summed in `sum`. Stepped copies of a fast edge differ between the two
    * interleaved sets; a converged streak does not.
    */
-  private sampleError(n: number) {
+  private sampleError(n: number, sum: THREE.WebGLRenderTarget, next: THREE.WebGLRenderTarget) {
     const r = this.renderer;
-    this.errPass.u.a!.value = this.sumRT.texture;
-    this.errPass.u.b!.value = this.newRT.texture;
+    this.errPass.u.a!.value = sum.texture;
+    this.errPass.u.b!.value = next.texture;
     this.errPass.u.invA!.value = 1 / n;
     this.errPass.u.invB!.value = 1 / (2 * n);
     this.errPass.render(r, this.errRT);
@@ -596,6 +624,34 @@ export class Engine {
     let m = 0;
     for (let i = 0; i < this.errBuf.length; i += 4) m = Math.max(m, this.errBuf[i]!);
     return m;
+  }
+
+  /** 字层累加要用的几张渲染目标。 */
+  private wordTargets() {
+    if (!this.wordAcc) {
+      const rt = (type: THREE.TextureDataType = THREE.HalfFloatType) => makeRT(W, H, { depthBuffer: false, type });
+      const add = new FSPass(`uniform sampler2D src;
+        void main() { vec4 c = texture(src, vUv); fragColor = abs(c.r) <= 6e4 && abs(c.g) <= 6e4 && abs(c.b) <= 6e4 && abs(c.a) <= 6e4 ? c : vec4(0.0); }`,
+        { src: { value: null } }, { blending: THREE.CustomBlending, transparent: true }), m = add.mat;
+      m.blendSrc = m.blendDst = m.blendSrcAlpha = m.blendDstAlpha = THREE.OneFactor;
+      this.wordAcc = { mix: rt(), sum: rt(THREE.FloatType), next: rt(THREE.FloatType), avg: rt(), add };
+    }
+    return this.wordAcc;
+  }
+
+  /** 一帧叠好以后做一次的事：画面的效果（post.picture）、成像（post.look）、把字合上来。都没写就原样返回。 */
+  private finish(pic: THREE.Texture, words: THREE.Texture | null, post: PostParams): THREE.Texture {
+    const r = this.renderer;
+    if (post.picture.some(Boolean)) {
+      const dst = this.clipRT.find((x) => x.texture !== pic)!;
+      try { this.clipFx.run(r, pic, dst, post.picture, { pxs: SCALE, edge: 'clamp' }); pic = dst.texture; } catch (err) { this.fail('post.picture', '画面效果出错', err); }
+    }
+    if (post.look) return (this.develop ??= new Develop()).run(r, pic, words, post.look);
+    if (!words) return pic;
+    const dst = this.transRT.find((x) => x.texture !== pic)!;
+    this.comp.draw(r, pic, dst, { mode: 'replace', premult: false });
+    this.comp.draw(r, words, dst, { premult: false });
+    return dst.texture;
   }
 
   /** 这一帧里有东西出错：打进控制台，也记进 failures。 */
@@ -629,7 +685,7 @@ export class Engine {
    * Everything on screen at t as one HDR texture (no post): the scenes, then the effect clips over them. `dt` is the
    * step handed to scenes (the frame step, or the sub-frame spacing); `seeked` says time jumped before this call.
    */
-  private composite(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; post: PostParams } {
+  private composite(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; words: THREE.Texture | null; post: PostParams } {
     const clips = this.onAt(t).filter((e) => !e.load);
     let { outTex, post } = this.scenes(t, dt, seeked);
     const split = clips.map((e) => rgbTimeOf(e, t)).find((s) => s);
@@ -647,7 +703,29 @@ export class Engine {
         k ^= 1;
       } catch (err) { this.fail(e.id, `effect clip ${e.id} error`, err); }
     }
-    return { outTex, post };
+    // 字最后画：画它时可能要用掉上面的临时目标，画面已经在自己那张里了
+    const w = this.wordLayer(t, dt, seeked, post);
+    return { outTex, words: w.tex, post: w.post };
+  }
+
+  /** 屏上的字层条目（TimelineEntry.words），按时间线的顺序叠成一张（预乘、线性）；没有就是 null。 */
+  private wordLayer(t: number, dt: number, seeked: boolean, post: PostParams): { tex: THREE.Texture | null; post: PostParams } {
+    const on = this.onAt(t).filter((e) => e.load && e.words);
+    if (!on.length) return { tex: null, post };
+    const r = this.renderer, texs = on.map((e, i) => {
+      const rt = (this.wordRT[i] ??= makeRT(W, H)), rec = this.loaded.get(e.id);
+      if (rec?.error) this.note(e.id, rec.error);
+      clearRT(r, rt, [0, 0, 0], 0);
+      if (!rec?.scene) return rt.texture;
+      const ov = this.drawEntry(e, rec, rt, t, dt, seeked, null, 1, 0, [0, 0, 0, 0]);
+      post = { ...post, ...entryPost(e, t), ...(ov ?? {}), ...this.urlPost };
+      return rt.texture;
+    });
+    if (texs.length === 1) return { tex: texs[0]!, post };
+    const { mix } = this.wordTargets();
+    clearRT(r, mix, [0, 0, 0], 0);
+    for (const x of texs) this.comp.draw(r, x, mix, { premult: false });
+    return { tex: mix.texture, post };
   }
 
   /** TimelineEntry.rgbTime：t + lag、t、t − lag 三个时刻的画面各进一个通道。`now` 是已经渲好的 t 时刻。 */
@@ -667,11 +745,13 @@ export class Engine {
       p.u.src!.value = tex; (p.u.mask!.value as THREE.Vector3).set(...rgb); p.u.gray!.value = s.gray ?? 0.9;
       p.render(this.renderer, this.ghostRT);
     };
-    // （先抄 now：再渲别的时刻会用掉它所在的渲染目标）
+    // （先抄 now：再渲别的时刻会用掉它所在的渲染目标）。amount < 1：now 三个通道都留一部分
+    const k = Math.min(1, Math.max(0, s.amount ?? 1)), g = 1 - k;
+    if (g > 0) { const gray = s.gray; s = { ...s, gray: 0 }; add(now, [g, 0, g]); s = { ...s, gray }; }
     add(now, [0, 1, 0]);
     const { frame, t: sub } = SUBFRAME;
     try {
-      for (const [d, rgb] of [[s.lag, [1, 0, 0]], [-s.lag, [0, 0, 1]]] as [number, [number, number, number]][]) {
+      for (const [d, rgb] of [[s.lag, [k, 0, 0]], [-s.lag, [0, 0, k]]] as [number, [number, number, number]][]) {
         SUBFRAME.frame = frame + d; SUBFRAME.t = sub + d;
         add(this.scenes(Math.max(0, t + d), dt, false).outTex, rgb);
       }
@@ -688,10 +768,42 @@ export class Engine {
     this.clipFx.release(tmp);
   }
 
+  /** 画一个条目：有状态的场景先补跑，出错涂暗红（字层涂透明）并记下来。返回它给的后期参数。 */
+  private drawEntry(e: TimelineEntry, rec: Loaded, rt: THREE.WebGLRenderTarget, t: number, dt: number, seeked: boolean, under: THREE.Texture | null, tin: number, tout: number,
+    failed: [number, number, number, number] = [0.25, 0, 0, 1]): PostOverrides | void {
+    const r = this.renderer, s = rec.scene!;
+    const ts = Math.min(Math.max(t, e.start), e.end - 1e-6);
+    // (sub-frames of one frame may step back within its shutter: not a seek)
+    const sceneSeeked = seeked || rec.lastT < 0 || Math.abs(t - rec.lastT) > 0.25;
+    let ov: PostOverrides | void = undefined;
+    glyphScope.id = e.id; glyphScope.t = t;
+    const held = r.info.memory.textures;
+    try {
+      if (s.stateful && sceneSeeked) {
+        s.reset();
+        const from = Math.max(e.start, t - s.prerollMax);
+        const step = 1 / 60;
+        let first = true;
+        for (let pt = from; pt < t - step * 0.5; pt += step) {
+          s.render(this.frameFor(e, pt, first ? 0 : step, first, true, null, 1, 0), rt);
+          first = false;
+        }
+      }
+      ov = s.render(this.frameFor(e, ts, sceneSeeked ? 0 : dt, sceneSeeked && !s.stateful, false, under, tin, tout), rt);
+      if (!rec.ownGrade) this.gradeInPlace(rt, gradeOf(e));
+    } catch (err) {
+      this.fail(e.id, `scene ${e.id} render error`, err);
+      clearRT(r, rt, [failed[0], failed[1], failed[2]], failed[3]);
+    }
+    rec.textures = (rec.textures ?? 0) + r.info.memory.textures - held;
+    rec.lastT = t;
+    return ov;
+  }
+
   /** Render and composite the scenes active at t, transitions included. */
   private scenes(t: number, dt: number, seeked: boolean): { outTex: THREE.Texture; post: PostParams } {
     const r = this.renderer;
-    const active = this.onAt(t).filter((e) => e.load).sort((a, b) => a.start - b.start);
+    const active = this.onAt(t).filter((e) => e.load && !e.words).sort((a, b) => a.start - b.start);
     let post: PostParams = { ...DEFAULT_POST };
     let under: THREE.Texture | null = null;
     let outTex: THREE.Texture | null = null;
@@ -710,31 +822,7 @@ export class Engine {
         return;
       }
       const s = rec.scene;
-      const ts = Math.min(Math.max(t, e.start), e.end - 1e-6);
-      // (sub-frames of one frame may step back within its shutter: not a seek)
-      const sceneSeeked = seeked || rec.lastT < 0 || Math.abs(t - rec.lastT) > 0.25;
-      let ov: PostOverrides | void = undefined;
-      glyphScope.id = e.id; glyphScope.t = t;
-      const held = r.info.memory.textures;
-      try {
-        if (s.stateful && sceneSeeked) {
-          s.reset();
-          const from = Math.max(e.start, t - s.prerollMax);
-          const step = 1 / 60;
-          let first = true;
-          for (let pt = from; pt < t - step * 0.5; pt += step) {
-            s.render(this.frameFor(e, pt, first ? 0 : step, first, true, null, 1, 0), rt);
-            first = false;
-          }
-        }
-        ov = s.render(this.frameFor(e, ts, sceneSeeked ? 0 : dt, sceneSeeked && !s.stateful, false, idx > 0 ? under : null, tin, tout), rt);
-        if (!rec.ownGrade) this.gradeInPlace(rt, gradeOf(e));
-      } catch (err) {
-        this.fail(e.id, `scene ${e.id} render error`, err);
-        clearRT(r, rt, [0.25, 0.0, 0.0]);
-      }
-      rec.textures = (rec.textures ?? 0) + r.info.memory.textures - held;
-      rec.lastT = t;
+      const ov = this.drawEntry(e, rec, rt, t, dt, seeked, idx > 0 ? under : null, tin, tout);
       post = { ...post, ...entryPost(e, t), ...(ov ?? {}), ...this.urlPost };
       if (idx > 0 && !s.handlesTransition && under && e.transition) {
         const dur = Math.max(1e-3, prev!.end - e.start), lt = t - e.start;

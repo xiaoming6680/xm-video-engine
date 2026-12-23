@@ -1,7 +1,8 @@
 """看片辅助（docs/检查和评审.md「看片」）。
 
   python tools/qa/review.py out/film.mp4 [--start 0]
-      -> out/qa/<名>_sheet.jpg   联系表：每 0.5 秒一帧，180 px 宽（手机大小下读不读得清，一眼就知道）
+      -> out/qa/<名>_sheet.jpg   联系表：每 0.5 秒一帧。几格一行、一格多大按片长定：整片一格 180 px 宽（手机大小下读不读得清，一眼就知道），
+                                 十来秒的短片格子大到 480 px。--width 自己定一格多宽
          out/qa/<名>_motion.png  画面运动量（帧差）对歌的 RMS 和段落线：看密度有没有跟着歌起伏
          以及每段的平均运动量和亮度
   python tools/qa/review.py out/film.mp4 strip 24 27.4 8 [--width 480]
@@ -211,18 +212,30 @@ def motion_plot(path: Path, lum: np.ndarray, sm: np.ndarray, fps: float, start: 
     imwrite(path, plot)
 
 
-def overview(src: Path, start: float) -> None:
+SMALL, BIG = 180, 480           # 联系表一格的宽（竖版是高）：长片用小的，短片最大到多少
+
+
+def grid(n: int, w: int, h: int, cell: int | None = None) -> tuple[int, int]:
+    """n 张 w×h 的画面排成一张，(一行几格, 一格多宽)：整张接近 16:10，不会是一条细带，也不宽过 3000 像素。cell：一格多宽自己定。"""
+    cols = min(n, max(1, min(16, round((n * 1.6 * h / w) ** 0.5))))
+    if cell:
+        return max(1, min(cols, 3000 // cell)), cell
+    return cols, max(SMALL, min(BIG if w >= h else BIG * w // h, 2880 // cols)) // 2 * 2
+
+
+def overview(src: Path, start: float, width: int | None = None) -> None:
     v, name, out = video(src), src.stem, qa_dir()
     every = max(1, round(v.fps * 0.5))
-    lum, diff, tiles, prev = [], [], [], None
-    for i, f in enumerate(iter_frames(src, size=v.fit(180))):
-        g = cv2.cvtColor(f, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
+    cols, cell = grid(max(1, round((v.count or v.seconds * v.fps) / every)), v.width, v.height, width)
+    small, lum, diff, tiles, prev = v.fit(SMALL), [], [], [], None
+    for i, f in enumerate(iter_frames(src, size=v.fit(cell))):
+        g = cv2.cvtColor(f if cell == SMALL else cv2.resize(f, small, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
         lum.append(float(g.mean()))
         diff.append(float(np.abs(g - prev).mean()) if prev is not None else 0.0)
         prev = g
         if i % every == every // 2:
-            tiles.append(label(Image.fromarray(f), f"{v.time(i):.1f}", "#ddd", 11))
-    sheet(tiles or [Image.fromarray(f)], 16, 2).save(out / f"{name}_sheet.jpg", quality=86)
+            tiles.append(label(Image.fromarray(f), f"{v.time(i):.1f}", "#ddd", max(11, min(16, cell // 24))))
+    sheet(tiles or [Image.fromarray(f)], cols, 2).save(out / f"{name}_sheet.jpg", quality=86)
     lum, k = np.array(lum), max(1, int(v.fps / 4))
     sm = np.convolve(diff, np.ones(k) / k, mode="same")
     dur = len(lum) / v.fps
@@ -245,7 +258,7 @@ def main() -> None:
     ap.add_argument("what", nargs="?", choices=["strip", "onion", "frames", "rhythm"], help="省略就出联系表和运动量曲线")
     ap.add_argument("nums", nargs="*", type=float, help="strip 起 止 张数 | onion 起 止 [张数] | frames [起 止] | rhythm [起 止]")
     ap.add_argument("--start", type=float, default=0.0, help="视频第 0 秒对应的歌曲时间")
-    ap.add_argument("--width", type=int, help="strip、frames 每格多宽（竖版按比例收窄）")
+    ap.add_argument("--width", type=int, help="每格多宽（strip、frames 的竖版按比例收窄）")
     ap.add_argument("--mode", choices=["onion", "max"], default="onion", help="onion：洋葱皮（默认）；max：长曝光")
     ap.add_argument("--ref", help="onion：参考片，同一段放在上面")
     ap.add_argument("--ref-start", type=float, default=0.0, help="我们的第 0 秒对应参考片的第几秒")
@@ -264,7 +277,7 @@ def main() -> None:
     elif a.what == "rhythm":
         rhythm(p, *a.nums[:2])
     else:
-        overview(p, a.start)
+        overview(p, a.start, **size)
 
 
 if __name__ == "__main__":

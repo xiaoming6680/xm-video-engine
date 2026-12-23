@@ -93,7 +93,9 @@ function seenCrisp(x: number) {
   if (SUBFRAME.k !== crispK || SUBFRAME.frame !== crispF) { crisp.clear(); crispK = SUBFRAME.k; crispF = SUBFRAME.frame; }
   return crisp.has(x);
 }
-function keepCrisp(x: number) {
+/** 登记一个已经算到这一帧自己的时刻的数：再过 shutterT、Plate 取帧时原样返回，不会按子帧再挪一次（时间重映射、冻结的来源时间）。 */
+export function keepCrisp(x: number) {
+  seenCrisp(x); // （换了子帧先清掉上一个的，再登记）
   if (crisp.size > 256) crisp.clear();
   crisp.add(x);
   return x;
