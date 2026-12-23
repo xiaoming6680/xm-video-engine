@@ -90,6 +90,9 @@ class Mv:
         code = sh([doctor._bun(), "install"], dst / "app")
         return self.then(code, f"cd 进 {dst}，先完整读那里的 AGENTS.md，再 {self.py} mv.py next")
 
+    def flow(self, a: list[str]) -> int:
+        return project.flow(self.root, self.py)
+
     def next(self, a: list[str]) -> int:
         return project.run(self.root, self.py)
 
@@ -140,7 +143,7 @@ class Mv:
         if not film or not song:
             print("还没有片子，先 render" if not film else "audio/ 里没有歌，换不了音轨")
             return 2
-        out = Path(opt(a, "--out") or film.with_name(f"{film.stem}_正式版.mp4"))
+        out = Path(opt(a, "--out") or film.with_name(f"{film.stem}{project.FINAL}.mp4"))
         from project_config import video_start
         code = sh([sys.executable, script(self.root, "tools/master_audio.py"), film, song, "-o", out, "--start", f"{video_start(self.root):g}", *a], self.root)
         if code:
@@ -161,7 +164,7 @@ class Mv:
         return api.run(self.root, a[0] if a else None, self.py)
 
 
-ALIAS = {"status": "next", "init": "new", "analyze": "song", "preview": "serve", "export": "render", "help": "api"}
+ALIAS = {"status": "next", "plan": "flow", "steps": "flow", "init": "new", "analyze": "song", "preview": "serve", "export": "render", "help": "api"}
 
 
 def run(argv: list[str], usage: str) -> int:
@@ -175,10 +178,10 @@ def run(argv: list[str], usage: str) -> int:
     if not f:
         print(f"没有「{argv[0]}」这条命令。有：{'、'.join(COMMANDS)}\n下一步：{m.py} mv.py next")
         return 2
-    if any(x in ("-h", "--help") for x in argv[1:]) and name in ("doctor", "new", "next", "deliver", "api"):
+    if any(x in ("-h", "--help") for x in argv[1:]) and name in ("doctor", "new", "flow", "next", "deliver", "api"):
         print(usage)
         return 0
     return f(argv[1:])
 
 
-COMMANDS = ("doctor", "new", "next", "song", "serve", "look", "render", "check", "deliver", "gen", "film", "api")
+COMMANDS = ("doctor", "new", "flow", "next", "song", "serve", "look", "render", "check", "deliver", "gen", "film", "api")

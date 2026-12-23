@@ -3,6 +3,7 @@
 
   python mv.py doctor [--fix] [--cn]    查环境：缺什么、怎么装。--fix 直接装上；--cn 用国内镜像
   python mv.py new <目录> [--song 歌.flac] [--vertical]    建一个项目，装好依赖，歌也放好
+  python mv.py flow                     制作流程：六步各做什么、人会看到什么、要人做什么。开工第一条回复就贴给人看
 在项目里（项目根目录有一个同名的 mv.py，转到这里来）：
   python mv.py next                     走到哪一步了，下一步敲什么（会话断了、上下文被压缩了，先敲它）
   python mv.py song [歌.flac]           分析歌：节拍、小节、段落、鼓点、逐词歌词

@@ -65,13 +65,32 @@ class Next(unittest.TestCase):
         self.write("app/src/shots.ts", "// 自己的镜头")
         self.assertEqual(self.step(), "看图")
         self.write("out/look/a.jpg")
-        self.assertEqual(self.step(), "出片")
-        self.write("out/v1.mp4", age=20)
-        self.assertEqual(self.step(), "自检")
-        self.write("out/qa/自检.md", age=10)
-        self.assertEqual(self.step(), "完")
-        self.write("out/v2.mp4")                       # 又出了一版，旧的自检不算数
-        self.assertEqual(self.step(), "自检")
+        self.assertEqual(self.step(), "一幕的样片")
+        long = {"一幕.mp4": 6, "v1.mp4": 90, "v2.mp4": 90}
+        with mock.patch.object(project, "seconds", lambda p: long[p.name]):
+            self.write("out/一幕.mp4", age=30)
+            self.assertEqual(self.step(), "整支样片")       # 只有几秒，不算整支
+            self.write("out/v1.mp4", age=20)
+            self.assertEqual(self.step(), "自检")
+            self.write("out/qa/自检.md", age=10)
+            self.assertEqual(self.step(), "正式版")
+            self.write("out/v1_正式版.mp4", age=5)
+            self.assertEqual(self.step(), "完")
+            self.write("out/v2.mp4")                       # 又出了一版，旧的自检和正式版不算数
+            self.assertEqual(self.step(), "自检")
+
+    def test_flow_for_people(self):
+        """流程表：六步都在，指着正在做的那步；没建项目也能贴。"""
+        code, text = out(project.flow, self.root, "py")
+        self.assertEqual(code, 0)
+        table = text.split("----\n（给 Agent")[0]
+        for name, *_ in project.STAGES:
+            self.assertIn(f"**{name}**", table)
+        self.assertIn("| ▶ | **听歌**", table)
+        self.assertNotRegex(table.replace("|---", ""), r"mv\.py|\.ts|\.json|--")       # 给人看的部分不出现命令和文件名
+        self.assertIn("| ▶ | **听歌**", out(project.flow, self.root / "空", "py")[1])
+        self.assertEqual(project.bar(2).count("✓"), 2)
+        self.assertNotIn("▶", project.bar(6))
 
     def test_example_counts_as_untouched_with_other_line_ends(self):
         p = self.root / "app/src/shots.ts"

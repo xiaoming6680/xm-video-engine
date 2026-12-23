@@ -4,7 +4,7 @@ from pathlib import Path
 TRAE = """---
 alwaysApply: true
 ---
-开工前先完整读项目根目录的 AGENTS.md，照它做。不知道下一步做什么，就运行 {py} mv.py next。
+开工前先完整读项目根目录的 AGENTS.md，照它做。第一条回复先贴 {py} mv.py flow 打印的制作流程。不知道下一步做什么，就运行 {py} mv.py next。
 """
 SHIM = '''"""转到引擎的总命令：{py} mv.py next 看走到哪一步、下一步敲什么。引擎挪了位置就改下面这一行，或者设环境变量 MV_ENGINE。"""
 import os
