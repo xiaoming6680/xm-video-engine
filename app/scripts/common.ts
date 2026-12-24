@@ -36,7 +36,7 @@ export function findFfmpeg(): string {
 /** Kill `pid` and everything it started. */
 export function killTree(pid: number | undefined) {
   if (!pid) return;
-  if (process.platform === 'win32') Bun.spawnSync(['taskkill', '/PID', String(pid), '/T', '/F'], { stdout: 'ignore', stderr: 'ignore' });
+  if (process.platform === 'win32') Bun.spawnSync(['taskkill', '/PID', String(pid), '/T', '/F'], { stdout: 'ignore', stderr: 'ignore', windowsHide: true });
   else {
     Bun.spawnSync(['pkill', '-KILL', '-P', String(pid)], { stdout: 'ignore', stderr: 'ignore' });
     try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }

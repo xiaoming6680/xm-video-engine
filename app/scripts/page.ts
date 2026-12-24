@@ -21,7 +21,7 @@ export async function startServer(o: { live: boolean; port?: number; started?: (
   if (!port) throw new Error('5300–5799 里没有空着的端口，渲染服务器起不来：多半是以前的渲染没收干净，跑 bun scripts/kill-render.ts --dry 看看');
   // （bun x 而不是 bunx：直接从这个 bun 起，中间没有 cmd.exe；--strictPort 是渲染服务器的记号，kill-render.ts 靠它认）
   const env = { ...process.env, PDOOM_NO_HMR: o.live ? undefined : '1' };
-  const proc = Bun.spawn([process.execPath, 'x', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: APP, stdout: 'ignore', stderr: 'pipe', env });
+  const proc = Bun.spawn([process.execPath, 'x', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: APP, stdout: 'ignore', stderr: 'pipe', env, windowsHide: true }); // windowsHide：常驻预览自己没有控制台，不写这句，Windows 会给 Vite 单独弹一个终端窗口
   o.started?.(proc.pid);
   const url = `http://127.0.0.1:${port}`;
   const died = async () => new Error(`渲染服务器（Vite，端口 ${port}）没起来：${(await new Response(proc.stderr).text()).trim().split('\n').slice(0, 8).join('\n') || '端口被别人占了'}。再跑一次；还不行就看 app/vite.config.ts 有没有写错、bun install 做过没有`);
